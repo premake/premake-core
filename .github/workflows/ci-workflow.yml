@@ -117,14 +117,14 @@ jobs:
     strategy:
       matrix:
         config: [debug, release]
-        msystem: [mingw32, mingw64]
+        msystem: [mingw32, ucrt64]
         depsrc: [none, contrib, system]
         cc: [gcc]
         include:
           - platform: x86
             msystem: mingw32
           - platform: x64
-            msystem: mingw64
+            msystem: ucrt64
         exclude:
           - msystem: mingw32
             depsrc: system
@@ -148,11 +148,11 @@ jobs:
     - name: Install dependencies
       if: matrix.depsrc == 'system' && matrix.platform == 'x64'
       run: |
-        pacman -Suy --noconfirm mingw-w64-x86_64-curl mingw-w64-x86_64-lua53 mingw-w64-x86_64-libzip mingw-w64-x86_64-zlib
+        pacman -Suy --noconfirm mingw-w64-ucrt-x86_64-curl mingw-w64-ucrt-x86_64-lua53 mingw-w64-ucrt-x86_64-libzip mingw-w64-ucrt-x86_64-zlib
     - name: Install dependencies
       if: matrix.depsrc == 'system' && matrix.platform == 'x86'
       run: |
-        pacman -Suy --noconfirm mingw-w64-i686-curl mingw-w64-i686-lua53 mingw-w64-i686-libzip mingw-w64-i686-zlib
+        pacman -Suy --noconfirm mingw-w64-ucrt-i686-curl mingw-w64-ucrt-i686-lua53 mingw-w64-ucrt-i686-libzip mingw-w64-ucrt-i686-zlib
     - name: Build
       run: PLATFORM=${{ matrix.platform }} CONFIG=${{ matrix.config }} PREMAKE_OPTS="--lib-src=${{ matrix.depsrc }} --cc=${{ matrix.cc }}" ./Bootstrap.sh
     - name: Test
