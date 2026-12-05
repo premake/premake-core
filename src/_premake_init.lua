@@ -1567,7 +1567,7 @@
 	if http ~= nil then
 		newoption {
 			trigger = "insecure",
-			description = "Forfeit SSH certification checks."
+			description = "Forfeit SSL certificate checks."
 		}
 	end
 
