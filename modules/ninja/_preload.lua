@@ -45,9 +45,6 @@ newaction {
 	onWorkspace = function(wks)
 		p.tools.getrelative = p.modules.ninja.getrelative
 		p.escaper(p.modules.ninja.esc)
-		wks.projects = table.filter(wks.projects, function(prj)
-			return p.action.supports(prj.kind) and prj.kind ~= p.NONE
-		end)
 		p.generate(wks, p.modules.ninja.getninjafilename(wks, false), p.modules.ninja.wks.generate)
 		p.tools.getrelative = getrelative
 		p.escaper()

@@ -396,7 +396,7 @@ rule copy
 		cpp.copyrule(cfg)
 		test.capture [[
 rule copy
-  command = copy /B /Y $in $out
+  command = cmd /C "for %I in ("$in") do for %O in ("$out") do copy /B /Y "%~fI" "%~fO""
   description = Copying file $in to $out
 
 		]]

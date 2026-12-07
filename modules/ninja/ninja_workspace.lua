@@ -28,14 +28,22 @@ function m.generate(wks)
 	_p("") -- Empty line at end of file
 end
 
+--
+-- Return true if a project is supported by the Ninja exporter.
+--
+
+local function isSupportedProject(prj)
+	return p.action.supports(prj.kind) and prj.kind ~= p.NONE
+end
+
 function m.projects(wks)
+	local wksfile = p.filename(wks, ninja.getninjafilename(wks, false))
+	local wksdir = path.getdirectory(wksfile)
 	for prj in p.workspace.eachproject(wks) do
-		local filename = ninja.getprjconfigfilename(prj)
-		-- Get relative path from workspace location to project's ninja file
-		local prjfile = p.filename(prj, filename)
-		local wksfile = p.filename(wks, "build.ninja")
-		local relpath = path.getrelative(path.getdirectory(wksfile), prjfile)
-		_p("subninja %s", relpath)
+		if isSupportedProject(prj) then
+			local prjfile = p.filename(prj, ninja.getprjconfigfilename(prj))
+			_p("subninja %s", path.getrelative(wksdir, prjfile))
+		end
 	end
 end
 
@@ -49,7 +57,7 @@ function m.defaultTarget(wks)
 	local projectsToBuild = {}
 	if wks.startproject then
 		local startprj = p.workspace.findproject(wks, wks.startproject)
-		if startprj then
+		if startprj and isSupportedProject(startprj) then
 			table.insert(projectsToBuild, startprj)
 		end
 	end
@@ -57,7 +65,9 @@ function m.defaultTarget(wks)
 	-- If no startup project specified, build all projects
 	if #projectsToBuild == 0 then
 		for prj in p.workspace.eachproject(wks) do
-			table.insert(projectsToBuild, prj)
+			if isSupportedProject(prj) then
+				table.insert(projectsToBuild, prj)
+			end
 		end
 	end
 	
@@ -82,7 +92,9 @@ end
 function m.phonyAll(wks)
 	_p("build all: phony")
 	for prj in p.workspace.eachproject(wks) do
-		_p("  build %s: phony", prj.name)
+		if isSupportedProject(prj) then
+			_p("  build %s: phony", prj.name)
+		end
 	end
 end
 
@@ -100,10 +112,12 @@ function m.phonyConfigPlatformPairs(wks)
 		
 		local targets = {}
 		for prj in p.workspace.eachproject(wks) do
-			local prjCfg = p.project.getconfig(prj, cfg.buildcfg, cfg.platform)
-			if prjCfg then
-				local prjKey = ninja.key(prjCfg)
-				table.insert(targets, prjKey)
+			if isSupportedProject(prj) then
+				local prjCfg = p.project.getconfig(prj, cfg.buildcfg, cfg.platform)
+				if prjCfg then
+					local prjKey = ninja.key(prjCfg)
+					table.insert(targets, prjKey)
+				end
 			end
 		end
 		

@@ -28,9 +28,23 @@ m.elements.project = function(prj)
 	}
 end
 
+--
+-- Generate a Ninja project build file.
+--
+
 function m.generate(prj)
 	p.callArray(m.elements.project, prj)
 	_p("") -- Empty line at end of file
+
+	-- Allow the garbage collector to clean up temporary state.
+	for cfg in project.eachconfig(prj) do
+		cfg._dependsOnTargets = nil
+		cfg._hasPrebuild = nil
+		cfg._customRuleOutputs = nil
+		cfg._objectFiles = nil
+		cfg._copyFiles = nil
+	end
+	prj._ninja_output_tracking = nil
 end
 
 function m.rules(prj)
@@ -60,44 +74,69 @@ function m.rules(prj)
 	m.customrule(firstCfg, nil, prj)
 end
 
-function m.ccrule(cfg, toolset)
+--
+-- Convert an absolute path to be relative to the workspace root.
+--
+
+local function wksRel(cfg, absPath)
+	return path.getrelative(cfg.workspace.location, absPath)
+end
+
+
+--
+-- Build the path for a per-configuration event stamp target.
+--
+
+local function eventTargetPath(cfg, suffix)
+	return wksRel(cfg, cfg.objdir) .. "/" .. cfg.project.name .. "." .. suffix
+end
+
+
+--
+-- Format a list of implicit dependencies for a Ninja build edge.
+--
+
+local function formatImplicitDeps(deps)
+	if deps and #deps > 0 then
+		return " | " .. table.concat(deps, " ")
+	end
+	return ""
+end
+
+
+--
+-- Emit a C or C++ compilation rule for a toolset.
+--
+
+local function emitCompileRule(cfg, toolset, lang)
 	toolset = toolset or ninja.gettoolset(cfg)
 	local toolsetName = ninja.toolsetname(cfg)
-	local ccname = toolset.gettoolname(cfg, "cc")
-	_p("rule cc_%s", toolsetName)
+	local isCxx = (lang == "cxx")
+	local tool = toolset.gettoolname(cfg, isCxx and "cxx" or "cc")
+	local rulePrefix = isCxx and "cxx" or "cc"
+	local flagsVar = isCxx and "$cxxflags" or "$cflags"
+	local mscLangFlag = isCxx and "/Tp" or "/Tc"
+	local descLang = isCxx and "C++" or "C"
 
+	_p("rule %s_%s", rulePrefix, toolsetName)
 	if toolset == p.tools.msc then
-		_p("  command = %s $cflags /nologo /showIncludes -c /Tc$in /Fo$out", ccname)
+		_p("  command = %s %s /nologo /showIncludes -c %s$in /Fo$out", tool, flagsVar, mscLangFlag)
 		_p("  deps = msvc")
 	else
-		_p("  command = %s $cflags -c $in -o $out -MD -MF $out.d", ccname)
+		_p("  command = %s %s -c $in -o $out -MD -MF $out.d", tool, flagsVar)
 		_p("  deps = gcc")
 		_p("  depfile = $out.d")
 	end
-	
-	_p("  description = Compiling C source $in")
-
+	_p("  description = Compiling %s source $in", descLang)
 	_p("")
 end
 
+function m.ccrule(cfg, toolset)
+	emitCompileRule(cfg, toolset, "cc")
+end
+
 function m.cxxrule(cfg, toolset)
-	toolset = toolset or ninja.gettoolset(cfg)
-	local toolsetName = ninja.toolsetname(cfg)
-	local cxxname = toolset.gettoolname(cfg, "cxx")
-	_p("rule cxx_%s", toolsetName)
-	
-	if toolset == p.tools.msc then
-		_p("  command = %s $cxxflags /nologo /showIncludes -c /Tp$in /Fo$out", cxxname)
-		_p("  deps = msvc")
-	else
-		_p("  command = %s $cxxflags -c $in -o $out -MD -MF $out.d", cxxname)
-		_p("  deps = gcc")
-		_p("  depfile = $out.d")
-	end
-
-	_p("  description = Compiling C++ source $in")
-
-	_p("")
+	emitCompileRule(cfg, toolset, "cxx")
 end
 
 function m.resourcerule(cfg, toolset)
@@ -141,13 +180,8 @@ function m.linkrule(cfg, toolset)
 		_p("")
 
 		local ldname = toolset.gettoolname(cfg, iif(cfg.language == "C", "cc", "cxx"))
-		local commands = string.format("command = %s -o $out $in $links $ldflags", ldname);
-		
-		commands = commands:gsub("(.-)%s*$", "%1")
-		commands = commands:gsub("%s+", " ")
-
 		_p("rule link_%s", toolsetName)
-		_p("  %s", commands)
+		_p("  command = %s -o $out $in $links $ldflags", ldname)
 		_p("  description = Linking target $out")
 		_p("")
 	end
@@ -175,37 +209,40 @@ end
 
 function m.copyrule(cfg, toolset)
 	_p("rule copy")
-	_p(os.translateCommands("  command = {COPYFILE} $in $out"))
+	if os.istarget("windows") then
+		_p('  command = cmd /C "for %%I in ("$in") do for %%O in ("$out") do copy /B /Y "%%~fI" "%%~fO""')
+	else
+		_p(os.translateCommands("  command = {COPYFILE} $in $out"))
+	end
 	_p("  description = Copying file $in to $out")
 	_p("")
 end
 
-function m.prebuildcommandrule(cfg, toolset)
-	_p("rule prebuild")
-	_p("  command = $prebuildcommands")
-	_p("  description = Running pre-build commands")
+--
+-- Emit a Ninja rule that invokes a single command variable.
+--
+
+local function emitCommandRule(name, varName, description)
+	_p("rule %s", name)
+	_p("  command = $%s", varName)
+	_p("  description = %s", description)
 	_p("")
+end
+
+function m.prebuildcommandrule(cfg, toolset)
+	emitCommandRule("prebuild", "prebuildcommands", "Running pre-build commands")
 end
 
 function m.prelinkcommandrule(cfg, toolset)
-	_p("rule prelink")
-	_p("  command = $prelinkcommands")
-	_p("  description = Running pre-link commands")
-	_p("")
+	emitCommandRule("prelink", "prelinkcommands", "Running pre-link commands")
 end
 
 function m.postbuildcommandrule(cfg, toolset)
-	_p("rule postbuild")
-	_p("  command = $postbuildcommands")
-	_p("  description = Running post-build commands")
-	_p("")
+	emitCommandRule("postbuild", "postbuildcommands", "Running post-build commands")
 end
 
 function m.customcommand(cfg, toolset)
-	_p("rule custom")
-	_p("  command = $customcommand")
-	_p("  description = Running custom command: $customcommand")
-	_p("")
+	emitCommandRule("custom", "customcommand", "Running custom command: $customcommand")
 end
 
 function m.customrule(cfg, toolset, prj)
@@ -242,16 +279,14 @@ local function gatherDepTargets(cfg)
 				-- 3) If the dependent config has pre-link commands, depend on the pre-link target
 				-- 4) If the dependent config has pre-build commands, depend on the pre-build target
 				
-				local depTargetEventRoot = path.getrelative(cfg.workspace.location, depcfg.objdir) .. "/" .. depcfg.project.name
 				if depcfg.postbuildcommands and #depcfg.postbuildcommands > 0 then
-					table.insert(depTargets, depTargetEventRoot .. ".postbuild")
+					table.insert(depTargets, eventTargetPath(depcfg, "postbuild"))
 				elseif kindHasOutputFile(depcfg.kind) then
-					local depTarget = path.getrelative(cfg.workspace.location, depcfg.buildtarget.directory) .. "/" .. depcfg.buildtarget.name
-					table.insert(depTargets, depTarget)
+					table.insert(depTargets, wksRel(cfg, depcfg.buildtarget.directory) .. "/" .. depcfg.buildtarget.name)
 				elseif depcfg.prelinkcommands and #depcfg.prelinkcommands > 0 then
-					table.insert(depTargets, depTargetEventRoot .. ".prelinkevents")
+					table.insert(depTargets, eventTargetPath(depcfg, "prelinkevents"))
 				elseif depcfg.prebuildcommands and #depcfg.prebuildcommands > 0 then
-					table.insert(depTargets, depTargetEventRoot .. ".prebuild")
+					table.insert(depTargets, eventTargetPath(depcfg, "prebuild"))
 				end
 			end
 		end
@@ -320,33 +355,6 @@ function m.configurationVariables(cfg)
 	_p("")
 end
 
-function m.getCFlags(cfg, toolset)
-	local flags = {}
-	toolset = toolset or ninja.gettoolset(cfg)
-	
-	local toolFlags = toolset.getcflags(cfg)
-	flags = table.join(flags, toolFlags)
-	
-	local escaper = p.escaper(p.quote)
-	local defines = toolset.getdefines(cfg.defines, cfg)
-	flags = table.join(flags, defines)
-	
-	local undefines = toolset.getundefines(cfg.undefines)
-	flags = table.join(flags, undefines)
-	
-	local includedirs = toolset.getincludedirs(cfg, cfg.includedirs, cfg.externalincludedirs, cfg.frameworkdirs, cfg.includedirsafter)
-	flags = table.join(flags, includedirs)
-	
-	local forceincludes = toolset.getforceincludes(cfg)
-	flags = table.join(flags, forceincludes)
-	
-	local buildopts = cfg.buildoptions or {}
-	flags = table.join(flags, buildopts)
-	p.escaper(escaper)
-	
-	return flags
-end
-
 local function getCompileAsFlag(filecfg, toolset)
 	if filecfg and filecfg.compileas and toolset and toolset.shared and toolset.shared.compileas then
 		if p.languages.isc(filecfg.compileas) then
@@ -358,136 +366,84 @@ local function getCompileAsFlag(filecfg, toolset)
 	return nil
 end
 
-function m.getFileCFlags(cfg, filecfg, toolset)
-	local flags = {}
+--
+-- Compute compiler flags for a configuration or per-file configuration.
+--
+
+local function computeFlags(cfg, filecfg, toolset, isCxx)
 	toolset = toolset or ninja.gettoolset(cfg)
-	local compileasFlag = getCompileAsFlag(filecfg, toolset)
+	local activeCfg = filecfg and p.fileconfig.proxy(cfg, filecfg) or cfg
+	local toolFlags = isCxx and toolset.getcxxflags(activeCfg) or toolset.getcflags(activeCfg)
 
-	local proxy = p.fileconfig.proxy(cfg, filecfg)
-	local toolFlags = toolset.getcflags(proxy)
-	if compileasFlag then
-		toolFlags = table.filter(toolFlags, function(flag) return flag ~= compileasFlag end)
+	if filecfg then
+		local compileasFlag = getCompileAsFlag(filecfg, toolset)
+		if compileasFlag then
+			toolFlags = table.filter(toolFlags, function(flag) return flag ~= compileasFlag end)
+		end
 	end
-	flags = table.join(flags, toolFlags)
-	
-	local allDefines = table.join(cfg.defines or {}, filecfg.defines or {})
+
 	local escaper = p.escaper(p.quote)
-	local defines = toolset.getdefines(allDefines, proxy)
-	flags = table.join(flags, defines)
+	local definesList = filecfg and table.join(cfg.defines, filecfg.defines) or cfg.defines
+	local undefinesList = filecfg and table.join(cfg.undefines, filecfg.undefines) or cfg.undefines
+	local includedirsList = filecfg and table.join(cfg.includedirs, filecfg.includedirs) or cfg.includedirs
+	local extIncludedirsList = filecfg and table.join(cfg.externalincludedirs, filecfg.externalincludedirs) or cfg.externalincludedirs
+	local frameworkdirsList = filecfg and table.join(cfg.frameworkdirs, filecfg.frameworkdirs) or cfg.frameworkdirs
+	local includedirsAfterList = filecfg and table.join(cfg.includedirsafter, filecfg.includedirsafter) or cfg.includedirsafter
+	local forceincludesList = filecfg and table.join(cfg.forceincludes, filecfg.forceincludes) or cfg.forceincludes
+	local buildopts = filecfg and table.join(cfg.buildoptions, filecfg.buildoptions) or cfg.buildoptions
 
-	local allUndefines = table.join(cfg.undefines or {}, filecfg.undefines or {})
-	local undefines = toolset.getundefines(allUndefines)
-	flags = table.join(flags, undefines)
-	
-	local allIncludedirs = table.join(cfg.includedirs or {}, filecfg.includedirs or {})
-	local allExternalIncludedirs = table.join(cfg.externalincludedirs or {}, filecfg.externalincludedirs or {})
-	local allFrameworkdirs = table.join(cfg.frameworkdirs or {}, filecfg.frameworkdirs or {})
-	local allIncludedirsafter = table.join(cfg.includedirsafter or {}, filecfg.includedirsafter or {})
-	local includedirs = toolset.getincludedirs(cfg, allIncludedirs, allExternalIncludedirs, allFrameworkdirs, allIncludedirsafter)
-	flags = table.join(flags, includedirs)
-	
-	local allForceincludes = table.join(cfg.forceincludes or {}, filecfg.forceincludes or {})
-	local forceincludes = toolset.getforceincludes({ project = cfg.project, forceincludes = allForceincludes })
-	flags = table.join(flags, forceincludes)
+	local forceincludeCfg = activeCfg
+	if filecfg then
+		forceincludeCfg = { project = cfg.project, workspace = cfg.workspace, forceincludes = forceincludesList }
+	end
 
-	local allBuildopts = table.join(cfg.buildoptions or {}, filecfg.buildoptions or {})
-	flags = table.join(flags, allBuildopts)
-
+	local flags = table.join(
+		toolFlags,
+		toolset.getdefines(definesList, activeCfg),
+		toolset.getundefines(undefinesList),
+		toolset.getincludedirs(activeCfg, includedirsList, extIncludedirsList, frameworkdirsList, includedirsAfterList),
+		toolset.getforceincludes(forceincludeCfg),
+		buildopts
+	)
 	p.escaper(escaper)
-	
+
 	return flags
+end
+
+function m.getCFlags(cfg, toolset)
+	return computeFlags(cfg, nil, toolset, false)
+end
+
+function m.getFileCFlags(cfg, filecfg, toolset)
+	return computeFlags(cfg, filecfg, toolset, false)
 end
 
 function m.getCxxFlags(cfg, toolset)
-	local flags = {}
-	toolset = toolset or ninja.gettoolset(cfg)
-	
-	local toolFlags = toolset.getcxxflags(cfg)
-	flags = table.join(flags, toolFlags)
-
-	local escaper = p.escaper(p.quote)
-	local defines = toolset.getdefines(cfg.defines, cfg)
-	flags = table.join(flags, defines)
-
-	local undefines = toolset.getundefines(cfg.undefines)
-	flags = table.join(flags, undefines)
-	
-	local includedirs = toolset.getincludedirs(cfg, cfg.includedirs, cfg.externalincludedirs, cfg.frameworkdirs, cfg.includedirsafter)
-	flags = table.join(flags, includedirs)
-	
-	local forceincludes = toolset.getforceincludes(cfg)
-	flags = table.join(flags, forceincludes)
-
-	local buildopts = cfg.buildoptions or {}
-	flags = table.join(flags, buildopts)
-
-	p.escaper(escaper)
-	
-	return flags
+	return computeFlags(cfg, nil, toolset, true)
 end
 
 function m.getFileCxxFlags(cfg, filecfg, toolset)
-	local flags = {}
-	toolset = toolset or ninja.gettoolset(cfg)
-	local compileasFlag = getCompileAsFlag(filecfg, toolset)
-
-	local proxy = p.fileconfig.proxy(cfg, filecfg)
-	local toolFlags = toolset.getcxxflags(proxy)
-	if compileasFlag then
-		toolFlags = table.filter(toolFlags, function(flag) return flag ~= compileasFlag end)
-	end
-	flags = table.join(flags, toolFlags)
-	
-	local allDefines = table.join(cfg.defines or {}, filecfg.defines or {})
-	local escaper = p.escaper(p.quote)
-	local defines = toolset.getdefines(allDefines, proxy)
-	flags = table.join(flags, defines)
-
-	local allUndefines = table.join(cfg.undefines or {}, filecfg.undefines or {})
-	local undefines = toolset.getundefines(allUndefines)
-	flags = table.join(flags, undefines)
-	
-	local allIncludedirs = table.join(cfg.includedirs or {}, filecfg.includedirs or {})
-	local allExternalIncludedirs = table.join(cfg.externalincludedirs or {}, filecfg.externalincludedirs or {})
-	local allFrameworkdirs = table.join(cfg.frameworkdirs or {}, filecfg.frameworkdirs or {})
-	local allIncludedirsafter = table.join(cfg.includedirsafter or {}, filecfg.includedirsafter or {})
-	local includedirs = toolset.getincludedirs(cfg, allIncludedirs, allExternalIncludedirs, allFrameworkdirs, allIncludedirsafter)
-	flags = table.join(flags, includedirs)
-	
-	local allForceincludes = table.join(cfg.forceincludes or {}, filecfg.forceincludes or {})
-	local forceincludes = toolset.getforceincludes({ project = cfg.project, forceincludes = allForceincludes })
-	flags = table.join(flags, forceincludes)
-
-	local allBuildopts = table.join(cfg.buildoptions or {}, filecfg.buildoptions or {})
-	flags = table.join(flags, allBuildopts)
-
-	p.escaper(escaper)
-	
-	return flags
+	return computeFlags(cfg, filecfg, toolset, true)
 end
 
 function m.hasPerFileConfiguration(cfg, filecfg, rule)
 	if not filecfg then
 		return false
 	end
-	
+
 	local toolset = ninja.gettoolset(cfg)
 	if not rule or rule == "cc" then
-		local cflagsBase = table.concat(m.getCFlags(cfg, toolset), " ")
-		local cflagsFile = table.concat(m.getFileCFlags(cfg, filecfg, toolset), " ")
-		if cflagsBase ~= cflagsFile then
+		if table.concat(computeFlags(cfg, nil, toolset, false), " ") ~= table.concat(computeFlags(cfg, filecfg, toolset, false), " ") then
 			return true
 		end
 	end
 
 	if not rule or rule == "cxx" then
-		local cxxflagsBase = table.concat(m.getCxxFlags(cfg, toolset), " ")
-		local cxxflagsFile = table.concat(m.getFileCxxFlags(cfg, filecfg, toolset), " ")
-		if cxxflagsBase ~= cxxflagsFile then
+		if table.concat(computeFlags(cfg, nil, toolset, true), " ") ~= table.concat(computeFlags(cfg, filecfg, toolset, true), " ") then
 			return true
 		end
 	end
-	
+
 	return false
 end
 
@@ -605,296 +561,321 @@ function m.buildPch(cfg)
 	end
 end
 
+--
+-- Classify a project file into its Ninja build role.
+--
+
+function m.classifyFile(cfg, node, filecfg, toolset)
+	if not filecfg or filecfg.buildaction == "None" or filecfg.excludefrombuild then
+		return { kind = "skip" }
+	end
+
+	toolset = toolset or ninja.gettoolset(cfg)
+	if cfg.pchsource and node.abspath == cfg.pchsource and toolset == p.tools.msc then
+		return { kind = "skip" }
+	end
+
+	local rule = p.global.getRuleForFile(node.abspath, cfg.project.rules or {})
+	if rule then
+		return { kind = "custom_rule", rule = rule }
+	end
+
+	if filecfg.buildcommands and #filecfg.buildcommands > 0 and
+	   filecfg.buildoutputs and #filecfg.buildoutputs > 0 then
+		return { kind = "custom_build" }
+	end
+
+	if filecfg.buildaction == "Copy" then
+		return { kind = "copy" }
+	end
+
+	local compileRule = nil
+	local compileasFlag = nil
+
+	if filecfg.compileas and filecfg.compileas ~= "Default" then
+		if p.languages.isc(filecfg.compileas) then
+			compileRule = "cc"
+			compileasFlag = getCompileAsFlag(filecfg, toolset)
+		elseif p.languages.iscpp(filecfg.compileas) then
+			compileRule = "cxx"
+			compileasFlag = getCompileAsFlag(filecfg, toolset)
+		end
+	elseif filecfg.buildaction == "Compile" then
+		compileRule = p.languages.isc(cfg.language) and "cc" or "cxx"
+	else
+		if path.iscfile(node.abspath) then
+			compileRule = "cc"
+		elseif path.iscppfile(node.abspath) then
+			compileRule = "cxx"
+		end
+	end
+
+	if compileRule then
+		return { kind = "compile", rule = compileRule, compileasFlag = compileasFlag }
+	end
+
+	return { kind = "skip" }
+end
+
+--
+-- Resolve the build outputs produced by compiling a source file.
+--
+
+local function resolveBuildOutputs(cfg, node, filecfg, info)
+	if info.kind ~= "compile" then
+		return nil
+	end
+
+	local toolset = ninja.gettoolset(cfg)
+	local objdir = wksRel(cfg, cfg.objdir)
+	local objname = filecfg.objname or path.getbasename(node.abspath)
+	local objext = toolset.gettooloutputext("cc")
+	local objFile = objdir .. "/" .. objname .. objext
+
+	local implicitOutputs = {}
+	local assemblyFile
+	if toolset.getassemblyflags and toolset.getassemblyoutput then
+		local assemblyCfg = filecfg.generateassembly and filecfg or cfg
+		assemblyFile = toolset.getassemblyoutput(assemblyCfg, objFile)
+		if assemblyFile then
+			table.insert(implicitOutputs, assemblyFile)
+		end
+	end
+
+	return {
+		objFile = objFile,
+		assemblyFile = assemblyFile,
+		implicitOutputs = implicitOutputs,
+	}
+end
+
+
+--
+-- Resolve the compiler flags and variable binding for a compiled source file.
+--
+
+local function resolveCompileFlags(cfg, filecfg, info, outputs, usePch, baseFlags)
+	local toolset = ninja.gettoolset(cfg)
+	local rule = info.rule
+	local isCxx = (rule == "cxx")
+	local extraFlags = {}
+
+	if info.compileasFlag then
+		table.insert(extraFlags, info.compileasFlag)
+	end
+
+	if toolset.getassemblyflags then
+		local assemblyCfg = filecfg.generateassembly and filecfg or cfg
+		local assemblyFile = outputs and outputs.assemblyFile
+		table.insertflat(extraFlags, toolset.getassemblyflags(assemblyCfg, assemblyFile and p.quoted(assemblyFile)))
+	end
+
+	if usePch then
+		if toolset == p.tools.msc then
+			table.insert(extraFlags, "/Yu" .. cfg.pchheader)
+			local pchPath = m.getPchPath(cfg)
+			if pchPath then
+				table.insert(extraFlags, "/Fp" .. wksRel(cfg, path.join(cfg.project.location, pchPath)))
+			end
+		else
+			local pch = toolset.getpch(cfg)
+			if pch then
+				local pchPlaceholder = wksRel(cfg, cfg.objdir) .. "/" .. path.getname(pch)
+				local pchDir = path.getdirectory(pch)
+				if pchDir and pchDir ~= "" and pchDir ~= "." then
+					table.insert(extraFlags, "-I " .. pchDir)
+				end
+				table.insert(extraFlags, "-include " .. pchPlaceholder)
+			end
+		end
+	end
+
+	local fileFlags = computeFlags(cfg, filecfg, toolset, isCxx)
+	local base = baseFlags and baseFlags[rule] or table.concat(computeFlags(cfg, nil, toolset, isCxx), " ")
+	local hasPerFileConfig = (table.concat(fileFlags, " ") ~= base)
+
+	if hasPerFileConfig then
+		table.insertflat(fileFlags, extraFlags)
+	end
+
+	return {
+		flagKey = isCxx and "cxxflags" or "cflags",
+		varName = (isCxx and "cxxflags_" or "cflags_") .. ninja.key(cfg),
+		flags = fileFlags,
+		extraFlags = extraFlags,
+		hasPerFileConfig = hasPerFileConfig,
+	}
+end
+
+--
+-- Emit the Ninja build edge and flags for a compiled source file.
+--
+
+local function emitCompileBuild(ctx, item)
+	local cfg = ctx.cfg
+	local info = item.info
+	local outputs = item.outputs
+	local relPath = wksRel(cfg, item.node.abspath)
+	local usePch = cfg.pchheader and cfg.enablepch ~= p.OFF and item.filecfg.enablepch ~= p.OFF
+
+	local deps = {}
+	if usePch and ctx.pchFile then
+		table.insert(deps, ctx.pchFile)
+	end
+	if ctx.prebuildTarget then
+		table.insert(deps, ctx.prebuildTarget)
+	end
+	if cfg._customRuleOutputs then
+		for _, output in ipairs(cfg._customRuleOutputs) do
+			table.insert(deps, output)
+		end
+	end
+	if cfg._dependsOnTargets then
+		for _, target in ipairs(cfg._dependsOnTargets) do
+			table.insert(deps, target)
+		end
+	end
+
+	local implicitDeps = formatImplicitDeps(deps)
+	local implicitOutput = (#outputs.implicitOutputs > 0) and (" | " .. table.concat(outputs.implicitOutputs, " ")) or ""
+
+	_p("build %s%s: %s_%s %s%s", outputs.objFile, implicitOutput, info.rule, ctx.toolsetName, relPath, implicitDeps)
+
+	local flagInfo = resolveCompileFlags(cfg, item.filecfg, info, outputs, usePch, ctx.baseFlags)
+	if flagInfo.hasPerFileConfig then
+		if #flagInfo.flags > 0 then
+			_p("  %s = %s", flagInfo.flagKey, table.concat(flagInfo.flags, " "))
+		end
+	elseif #flagInfo.extraFlags > 0 then
+		_p("  %s = $%s %s", flagInfo.flagKey, flagInfo.varName, table.concat(flagInfo.extraFlags, " "))
+	else
+		_p("  %s = $%s", flagInfo.flagKey, flagInfo.varName)
+	end
+end
+
 function m.buildFiles(cfg)
 	local tr = project.getsourcetree(cfg.project)
+	local toolset = ninja.gettoolset(cfg)
 	local objList = {}
 	local copyList = {}
 	local pchFile = m.buildPch(cfg)
-	
+
 	local prebuildTarget = m.buildPreBuildEvents(cfg)
 	cfg._hasPrebuild = (prebuildTarget ~= nil)
-	
-	if not cfg.project._ninja_output_tracking then
-		cfg.project._ninja_output_tracking = {}
-	end
+
+	cfg.project._ninja_output_tracking = cfg.project._ninja_output_tracking or {}
 	local outputTracking = cfg.project._ninja_output_tracking
-	
-	if not cfg._customRuleOutputs then
-		cfg._customRuleOutputs = {}
-	end
-	
+	cfg._customRuleOutputs = cfg._customRuleOutputs or {}
+
+	local customItems = {}
+	local fileItems = {}
+
 	tree.traverse(tr, {
 		onleaf = function(node, depth)
 			local filecfg = fileconfig.getconfig(node, cfg)
-			if filecfg then
-				if filecfg.buildaction == "None" or filecfg.excludefrombuild then
-					return
-				end
-				
-				local toolset = ninja.gettoolset(cfg)
-				if not (cfg.pchsource and node.abspath == cfg.pchsource and toolset == p.tools.msc) then
-					local customRuleFile = m.checkCustomRuleFile(cfg, node, filecfg, outputTracking)
-					if customRuleFile and customRuleFile.outputs then
-						for _, output in ipairs(customRuleFile.outputs) do
-							table.insert(cfg._customRuleOutputs, output)
-							
-							if path.islinkable(output) then
-								table.insert(objList, output)
-							end
-						end
-					elseif filecfg.buildcommands and #filecfg.buildcommands > 0 and
-					   filecfg.buildoutputs and #filecfg.buildoutputs > 0 then
-						local outputs = m.buildCustomFile(cfg, node, filecfg, outputTracking)
-						if outputs then
-							for _, output in ipairs(outputs) do
-								table.insert(cfg._customRuleOutputs, output)
-							end
-							
-							local shouldLink = true
-							if filecfg.linkbuildoutputs ~= nil then
-								shouldLink = filecfg.linkbuildoutputs
-							end
-							
-							if shouldLink then
-								for _, output in ipairs(outputs) do
-									if path.islinkable(output) then
-										table.insert(objList, output)
-									end
-								end
-							end
-						end
-					end
-				end
-			end
-		end
-	}, false, 1)
-	
-	tree.traverse(tr, {
-		onleaf = function(node, depth)
-			local filecfg = fileconfig.getconfig(node, cfg)
-			if filecfg then
-				if filecfg.buildaction == "None" or filecfg.excludefrombuild then
-					return
-				end
-				
-				local toolset = ninja.gettoolset(cfg)
-				if not (cfg.pchsource and node.abspath == cfg.pchsource and toolset == p.tools.msc) then
-					local rule = p.global.getRuleForFile(node.abspath, cfg.project.rules or {})
-					local hasCustomBuild = filecfg.buildcommands and #filecfg.buildcommands > 0 and
-					                       filecfg.buildoutputs and #filecfg.buildoutputs > 0
-					
-					if not rule and not hasCustomBuild then
-						if filecfg.buildaction == "Copy" then
-							local output = m.buildCopyFile(cfg, node, filecfg)
-							if output then
-								table.insert(copyList, output)
-								
-								local shouldLink = (filecfg.linkbuildoutputs ~= false)
-								if shouldLink and path.islinkable(output) then
-									table.insert(objList, output)
-								end
-							end
-						else
-							local objFile = m.objectFile(cfg, node, filecfg)
-							if objFile then
-								table.insert(objList, objFile)
-								m.buildFile(cfg, node, filecfg, objFile, pchFile, prebuildTarget)
-							end
-						end
-					end
-				end
+			local info = m.classifyFile(cfg, node, filecfg, toolset)
+			if info.kind == "custom_rule" or info.kind == "custom_build" then
+				table.insert(customItems, { node = node, filecfg = filecfg, info = info })
+			elseif info.kind == "copy" or info.kind == "compile" then
+				table.insert(fileItems, { node = node, filecfg = filecfg, info = info })
 			end
 		end
 	}, false, 1)
 
+	for _, item in ipairs(customItems) do
+		if item.info.kind == "custom_rule" then
+			local customRuleFile = m.checkCustomRuleFile(cfg, item.node, item.filecfg, outputTracking)
+			if customRuleFile and customRuleFile.outputs then
+				for _, output in ipairs(customRuleFile.outputs) do
+					table.insert(cfg._customRuleOutputs, output)
+					if path.islinkable(output) then
+						table.insert(objList, output)
+					end
+				end
+			end
+		else
+			local outputs = m.buildCustomFile(cfg, item.node, item.filecfg, outputTracking)
+			if outputs then
+				local shouldLink = (item.filecfg.linkbuildoutputs ~= false)
+				for _, output in ipairs(outputs) do
+					table.insert(cfg._customRuleOutputs, output)
+					if shouldLink and path.islinkable(output) then
+						table.insert(objList, output)
+					end
+				end
+			end
+		end
+	end
+
+	local ctx = {
+		cfg = cfg,
+		toolset = toolset,
+		toolsetName = ninja.toolsetname(cfg),
+		pchFile = pchFile,
+		prebuildTarget = prebuildTarget,
+		baseFlags = {
+			cc = table.concat(computeFlags(cfg, nil, toolset, false), " "),
+			cxx = table.concat(computeFlags(cfg, nil, toolset, true), " "),
+		},
+	}
+
+	for _, item in ipairs(fileItems) do
+		if item.info.kind == "copy" then
+			local output = m.buildCopyFile(cfg, item.node, item.filecfg)
+			if output then
+				table.insert(copyList, output)
+				if item.filecfg.linkbuildoutputs ~= false and path.islinkable(output) then
+					table.insert(objList, output)
+				end
+			end
+		else
+			local outputs = resolveBuildOutputs(cfg, item.node, item.filecfg, item.info)
+			item.outputs = outputs
+			table.insert(objList, outputs.objFile)
+			emitCompileBuild(ctx, item)
+		end
+	end
+
 	-- If there is a PCH and this is MSVC, make sure the PCH obj is in the object list
-	if pchFile and ninja.gettoolset(cfg) == p.tools.msc then
-		local objdir = path.getrelative(cfg.workspace.location, cfg.objdir)
-		local pchObjFile = objdir .. "/" .. path.getbasename(cfg.pchsource) .. ".obj"
+	if pchFile and toolset == p.tools.msc then
+		local pchObjFile = wksRel(cfg, cfg.objdir) .. "/" .. path.getbasename(cfg.pchsource) .. ".obj"
 		table.insert(objList, 1, pchObjFile)
 	end
-	
+
 	cfg._objectFiles = objList
 	cfg._copyFiles = copyList
 end
 
 function m.objectFile(cfg, node, filecfg)
-	local objdir = path.getrelative(cfg.workspace.location, cfg.objdir)
-	local ext = path.getextension(node.abspath):lower()
-	
-	local shouldCompile = false
-	
-	if filecfg and filecfg.buildaction == "Compile" then
-		shouldCompile = true
-	elseif filecfg and filecfg.compileas and filecfg.compileas ~= "Default" then
-		if p.languages.isc(filecfg.compileas) or p.languages.iscpp(filecfg.compileas) then
-			shouldCompile = true
-		end
-	else
-		if path.iscppfile(node.abspath) or path.iscfile(node.abspath) then
-			shouldCompile = true
-		end
-	end
-	
-	if shouldCompile then
-		local objname = filecfg.objname or path.getbasename(node.abspath)
-		local toolset = ninja.gettoolset(cfg)
-		local objext = toolset.gettooloutputext("cc")
-		return objdir .. "/" .. objname .. objext
-	end
-	
-	return nil
+	local info = m.classifyFile(cfg, node, filecfg)
+	local outputs = resolveBuildOutputs(cfg, node, filecfg, info)
+	return outputs and outputs.objFile or nil
 end
 
 function m.buildFile(cfg, node, filecfg, objFile, pchFile, prebuildTarget)
-	local ext = path.getextension(node.abspath):lower()
-	local rule = nil
-	local flags = ""
-	local extraFlags = {}
 	local toolset = ninja.gettoolset(cfg)
-	local toolsetName = ninja.toolsetname(cfg)
-	local assemblyFile
-	if toolset.getassemblyflags then
-		local assemblyCfg = filecfg.generateassembly and filecfg or cfg
-		if toolset.getassemblyoutput then
-			assemblyFile = toolset.getassemblyoutput(assemblyCfg, objFile)
-		end
-		table.insertflat(extraFlags, toolset.getassemblyflags(assemblyCfg, assemblyFile and p.quoted(assemblyFile)))
+	local info = m.classifyFile(cfg, node, filecfg, toolset)
+	if info.kind ~= "compile" then
+		return
 	end
-	
-	if filecfg and filecfg.compileas and filecfg.compileas ~= "Default" then
-		if p.languages.isc(filecfg.compileas) then
-			rule = "cc"
-			flags = "cflags_" .. ninja.key(cfg)
-			
-			if toolset.shared and toolset.shared.compileas and toolset.shared.compileas["C"] then
-				table.insert(extraFlags, toolset.shared.compileas["C"])
-			end
-		elseif p.languages.iscpp(filecfg.compileas) then
-			rule = "cxx"
-			flags = "cxxflags_" .. ninja.key(cfg)
-			
-			if toolset.shared and toolset.shared.compileas and toolset.shared.compileas["C++"] then
-				table.insert(extraFlags, toolset.shared.compileas["C++"])
-			end
-		end
-	elseif filecfg and filecfg.buildaction == "Compile" then
-		if p.languages.isc(cfg.language) then
-			rule = "cc"
-			flags = "cflags_" .. ninja.key(cfg)
-		else
-			rule = "cxx"
-			flags = "cxxflags_" .. ninja.key(cfg)
-		end
-	else
-		if path.iscfile(node.abspath) then
-			rule = "cc"
-			flags = "cflags_" .. ninja.key(cfg)
-		elseif path.iscppfile(node.abspath) then
-			rule = "cxx"
-			flags = "cxxflags_" .. ninja.key(cfg)
-		end
-	end
-	
-	if rule then
-		local relPath = path.getrelative(cfg.workspace.location, node.abspath)
-		local implicitDeps = ""
-		
-		local usePch = cfg.pchheader and cfg.enablepch ~= p.OFF and (not filecfg or filecfg.enablepch ~= p.OFF)
-		if pchFile and usePch then
-			implicitDeps = implicitDeps .. " | " .. pchFile
-		end
-		
-		if prebuildTarget then
-			if implicitDeps == "" then
-				implicitDeps = " |"
-			end
-			implicitDeps = implicitDeps .. " " .. prebuildTarget
-		end
-		
-		if cfg._customRuleOutputs and #cfg._customRuleOutputs > 0 then
-			if implicitDeps == "" then
-				implicitDeps = " |"
-			end
-			for _, output in ipairs(cfg._customRuleOutputs) do
-				implicitDeps = implicitDeps .. " " .. output
-			end
-		end
 
-		-- Check if there are any dependson targets and add them as implicit dependencies
-		if cfg._dependsOnTargets then
-			if implicitDeps == "" then
-				implicitDeps = " |"
-			end
-			implicitDeps = implicitDeps .. " " .. table.concat(cfg._dependsOnTargets, " ")
-		end
-		
-		local implicitOutput = ""
-		if assemblyFile then
-			implicitOutput = " | " .. assemblyFile
-		end
-		_p("build %s%s: %s_%s %s%s", objFile, implicitOutput, rule, toolsetName, relPath, implicitDeps)
-		
-		if usePch then
-			if toolset == p.tools.msc then
-				table.insert(extraFlags, "/Yu" .. cfg.pchheader)
-				local pchPath = m.getPchPath(cfg)
-				if pchPath then
-					local wksRelPchPath = path.getrelative(cfg.workspace.location, path.join(cfg.project.location, pchPath))
-					table.insert(extraFlags, "/Fp" .. wksRelPchPath)
-				end
-			else
-				local pch = toolset.getpch(cfg)
-				if pch then
-					local objdir = path.getrelative(cfg.workspace.location, cfg.objdir)
-					local pchPlaceholder = objdir .. "/" .. path.getname(pch)
-					-- Add the directory containing the PCH header to the search path so
-					-- #include "pch.h" in source files can be resolved when building from
-					-- the workspace root (where the project subdirectory is not in the path).
-					local pchDir = path.getdirectory(pch)
-					if pchDir and pchDir ~= "" and pchDir ~= "." then
-						table.insert(extraFlags, "-I " .. pchDir)
-					end
-					table.insert(extraFlags, "-include " .. pchPlaceholder)
-				end
-			end
-		end
-		
-		-- If the file has per-file configuration, generate flags directly rather than using variables
-		local hasPerFileConfig = m.hasPerFileConfiguration(cfg, filecfg, rule)
-		if hasPerFileConfig then
-			local fileFlags = {}
-			if rule == "cc" then
-				fileFlags = m.getFileCFlags(cfg, filecfg, toolset)
-			else
-				fileFlags = m.getFileCxxFlags(cfg, filecfg, toolset)
-			end
-			
-			table.insertflat(fileFlags, extraFlags)
-			
-			if #fileFlags > 0 then
-				if rule == "cc" then
-					_p("  cflags = %s", table.concat(fileFlags, " "))
-				else
-					_p("  cxxflags = %s", table.concat(fileFlags, " "))
-				end
-			end
-		else
-			if rule == "cc" then
-				if #extraFlags > 0 then
-					_p("  cflags = $%s %s", flags, table.concat(extraFlags, " "))
-				else
-					_p("  cflags = $%s", flags)
-				end
-			else
-				if #extraFlags > 0 then
-					_p("  cxxflags = $%s %s", flags, table.concat(extraFlags, " "))
-				else
-					_p("  cxxflags = $%s", flags)
-				end
-			end
-		end
-	end
+	local outputs = resolveBuildOutputs(cfg, node, filecfg, info)
+	outputs.objFile = objFile
+
+	local ctx = {
+		cfg = cfg,
+		toolset = toolset,
+		toolsetName = ninja.toolsetname(cfg),
+		pchFile = pchFile,
+		prebuildTarget = prebuildTarget,
+	}
+
+	emitCompileBuild(ctx, {
+		node = node,
+		filecfg = filecfg,
+		info = info,
+		outputs = outputs,
+	})
 end
 
 local function trackOutput(outputTracking, cfg, outputs)
@@ -920,6 +901,34 @@ local function trackOutput(outputTracking, cfg, outputs)
 	end
 
 	return alreadyGenerated
+end
+
+local function touchCommand(file)
+	return os.translateCommands("{TOUCH} \"" .. file .. "\"")
+end
+
+local function buildCommandString(cmds, message, touchFile)
+	local shell = os.shell()
+
+	local allcmds = table.deepcopy(cmds)
+	if message then
+		table.insert(allcmds, 1, os.translateCommands('{ECHO} "' .. message .. '"'))
+	end
+
+	if touchFile then
+		table.insert(allcmds, touchCommand(touchFile))
+	end
+
+	if shell == "posix" then
+		return "sh -c '" .. table.concat(allcmds, " && ") .. "'"
+	elseif shell == "cmd" then
+		local joined = table.concat(allcmds, " && ")
+		-- Escape double quotes
+		joined = joined:gsub('"', '^"')
+		return "cmd /C \"" .. joined .. "\""
+	else
+		return table.concat(allcmds, " && ")
+	end
 end
 
 function m.checkCustomRuleFile(cfg, node, filecfg, outputTracking)
@@ -993,7 +1002,7 @@ function m.checkCustomRuleFile(cfg, node, filecfg, outputTracking)
 		end
 	end
 	
-	local commandStr = table.concat(commands, " && ")
+	local commandStr = buildCommandString(commands, nil, nil)
 	
 	local messageStr = buildmessage or ("Processing " .. node.name)
 	
@@ -1002,34 +1011,6 @@ function m.checkCustomRuleFile(cfg, node, filecfg, outputTracking)
 	_p("  %s_description = %s", ruleNameEscaped, messageStr)
 	
 	return { outputs = outputs }
-end
-
-local function touchCommand(file)
-	return os.translateCommands("{TOUCH} \"" .. file .. "\"")
-end
-
-local function buildCommandString(cmds, message, touchFile)
-	local shell = os.shell()
-
-	local allcmds = table.deepcopy(cmds)
-	if message then
-		table.insert(allcmds, 1, os.translateCommands('{ECHO} "' .. message .. '"'))
-	end
-
-	if touchFile then
-		table.insert(allcmds, touchCommand(touchFile))
-	end
-
-	if shell == "posix" then
-		return "sh -c '" .. table.concat(allcmds, " && ") .. "'"
-	elseif shell == "cmd" then
-		local joined = table.concat(allcmds, " && ")
-		-- Escape double quotes
-		joined = joined:gsub('"', '^"')
-		return "cmd /C \"" .. joined .. "\""
-	else
-		return table.concat(allcmds, " && ")
-	end
 end
 
 function m.buildCustomFile(cfg, node, filecfg, outputTracking)
@@ -1115,100 +1096,70 @@ function m.buildCopyFile(cfg, node, filecfg)
 end
 
 function m.linkTarget(cfg)
+	local hasPostBuild = #cfg.postbuildcommands > 0 or cfg.postbuildmessage
 	if not cfg._objectFiles or #cfg._objectFiles == 0 then
+		if hasPostBuild then
+			m.buildPostBuildEvents(cfg, nil)
+		end
 		return
 	end
-	
+
 	local toolset = ninja.gettoolset(cfg)
 	local toolsetName = ninja.toolsetname(cfg)
-	local targetPath = path.getrelative(cfg.workspace.location, cfg.buildtarget.directory) .. "/" .. cfg.buildtarget.name
-	
+	local targetPath = wksRel(cfg, cfg.buildtarget.directory) .. "/" .. cfg.buildtarget.name
 	local prelinkTarget = m.buildPreLinkEvents(cfg, cfg._objectFiles)
-	
 	local rule = iif(cfg.kind == p.STATICLIB, "ar", "link")
-	
+
 	local deps = config.getlinks(cfg, "siblings", "fullpath")
-	local implicitDeps = ""
-	if #deps > 0 then
-		implicitDeps = " | " .. table.concat(deps, " ")
-	end
-	
-	-- Use pre-computed dependency targets if available, otherwise compute them inline
 	local depTargets = cfg._dependsOnTargets
 	if not depTargets and cfg.dependson and #cfg.dependson > 0 then
 		depTargets = gatherDepTargets(cfg)
 	end
-	
-	if depTargets then
-		if implicitDeps == "" then
-			implicitDeps = " |"
-		end
-		for _, depTarget in ipairs(depTargets) do
-			implicitDeps = implicitDeps .. " " .. depTarget
-		end
-	end
-	
-	if prelinkTarget then
-		if implicitDeps == "" then
-			implicitDeps = " |"
-		end
-		implicitDeps = implicitDeps .. " " .. prelinkTarget
-	end
-	
-	if cfg._copyFiles and #cfg._copyFiles > 0 then
+
+	local unlinkedCopies = {}
+	if cfg._copyFiles then
 		for _, copyFile in ipairs(cfg._copyFiles) do
 			if not table.contains(cfg._objectFiles, copyFile) then
-				if implicitDeps == "" then
-					implicitDeps = " |"
-				end
-				implicitDeps = implicitDeps .. " " .. copyFile
+				table.insert(unlinkedCopies, copyFile)
 			end
 		end
 	end
-	
-	local hasPostBuild = #cfg.postbuildcommands > 0 or cfg.postbuildmessage
 
+	local implicitDepsList = {}
+	for _, dep in ipairs(deps) do
+		table.insert(implicitDepsList, dep)
+	end
+	if depTargets then
+		for _, depTarget in ipairs(depTargets) do
+			table.insert(implicitDepsList, depTarget)
+		end
+	end
+	if prelinkTarget then
+		table.insert(implicitDepsList, prelinkTarget)
+	end
+	for _, copyFile in ipairs(unlinkedCopies) do
+		table.insert(implicitDepsList, copyFile)
+	end
+
+	local implicitDeps = formatImplicitDeps(implicitDepsList)
 	local implicitoutputs = {}
 
-	-- If this target is a shared library on Windows with useimportlib not set to Off, add an implicit output
-	-- for the .lib file
-	-- If this is on windows and building a shared library, emit a exp file as an implicit output
 	if cfg.system == p.WINDOWS and cfg.kind == p.SHAREDLIB then
-		-- exp files are only required with link.exe
-		-- If using MSVC or clang with link as the linker, emit the exp file
-		local shouldEmitExp = false
-		if toolset == p.tools.msc then
-			shouldEmitExp = true
-		elseif toolset == p.tools.clang and toolset.linker == "link" then
-			shouldEmitExp = true
+		local baseName = cfg.buildtarget.name:gsub("%.[^%.]+$", "")
+		local targetDir = wksRel(cfg, cfg.buildtarget.directory)
+		if toolset == p.tools.msc or (toolset == p.tools.clang and toolset.linker == "link") then
+			table.insert(implicitoutputs, targetDir .. "/" .. baseName .. ".exp")
 		end
-
-		if shouldEmitExp then
-			local expFileName = cfg.buildtarget.name:gsub("%..-$", "") .. ".exp"
-			if expFileName then
-				local expFilePath = path.getrelative(cfg.workspace.location, cfg.buildtarget.directory) .. "/" .. expFileName
-				table.insert(implicitoutputs, expFilePath)
-			end
-		end
-
 		if cfg.useimportlib ~= p.OFF then
-			local importLibName = cfg.buildtarget.name:gsub("%..-$", "") .. ".lib"
-			if importLibName then
-				local importLibPath = path.getrelative(cfg.workspace.location, cfg.buildtarget.directory) .. "/" .. importLibName
-				table.insert(implicitoutputs, importLibPath)
-			end
+			table.insert(implicitoutputs, targetDir .. "/" .. baseName .. ".lib")
 		end
 	end
-	
-	if #implicitoutputs > 0 then
-		_p("build %s | %s: %s_%s %s%s", targetPath, table.concat(implicitoutputs, " "), rule, toolsetName, table.concat(cfg._objectFiles, " "), implicitDeps)
-	else
-		_p("build %s: %s_%s %s%s", targetPath, rule, toolsetName, table.concat(cfg._objectFiles, " "), implicitDeps)
-	end
-	
+
+	local implicitOutStr = (#implicitoutputs > 0) and (" | " .. table.concat(implicitoutputs, " ")) or ""
+	_p("build %s%s: %s_%s %s%s", targetPath, implicitOutStr, rule, toolsetName, table.concat(cfg._objectFiles, " "), implicitDeps)
+
 	if cfg.kind ~= p.STATICLIB then
 		_p("  ldflags = $ldflags_%s", ninja.key(cfg))
-		
 		local links = toolset.getlinks(cfg)
 		if #links > 0 then
 			_p("  links = $links_%s", ninja.key(cfg))
@@ -1218,131 +1169,86 @@ function m.linkTarget(cfg)
 	if cfg.kind == p.SHAREDLIB then
 		_p("  restat = 1")
 	end
-	
+
 	if hasPostBuild then
 		m.buildPostBuildEvents(cfg, targetPath)
 	end
 end
 
-function m.buildPreBuildEvents(cfg)
-	local hasMessage = cfg.prebuildmessage ~= nil
-	local hasCommands = #cfg.prebuildcommands > 0
-	
+--
+-- Emit a pre-build, pre-link, or post-build event edge.
+--
+
+local function emitBuildEvent(cfg, suffix, ruleName, varName, cmds, message, explicitDeps, implicitDeps)
+	local hasMessage = (message ~= nil)
+	local hasCommands = (#cmds > 0)
 	if not hasMessage and not hasCommands then
 		return nil
 	end
-	
-	local prebuildTarget = path.getrelative(cfg.workspace.location, cfg.objdir) .. "/" .. cfg.project.name .. ".prebuild"
 
-	local implicitDeps = ""
-	if cfg._dependsOnTargets then
-		implicitDeps = " | " .. table.concat(cfg._dependsOnTargets, " ")
-	end
-	
-	if hasMessage and not hasCommands then
-		local cmdstr = buildCommandString({}, cfg.prebuildmessage, prebuildTarget)
+	local target = eventTargetPath(cfg, suffix)
+	local translated = hasCommands and os.translateCommandsAndPaths(cmds, cfg.workspace.basedir, cfg.workspace.location) or {}
+	local cmdstr = buildCommandString(translated, message, target)
 
-		_p("build %s: prebuild%s", prebuildTarget, implicitDeps)
-		_p("  prebuildcommands = %s", cmdstr)
-	else
-		local commands = os.translateCommandsAndPaths(cfg.prebuildcommands, cfg.workspace.basedir, cfg.workspace.location)
-		local cmdstr = buildCommandString(commands, cfg.prebuildmessage, prebuildTarget)
-		_p("build %s: prebuild%s", prebuildTarget, implicitDeps)
-		_p("  prebuildcommands = %s", cmdstr)
+	local depStr = ""
+	if explicitDeps then
+		depStr = " " .. explicitDeps
 	end
-	
-	return prebuildTarget
+	if implicitDeps ~= "" then
+		depStr = depStr .. implicitDeps
+	end
+
+	_p("build %s: %s%s", target, ruleName, depStr)
+	_p("  %s = %s", varName, cmdstr)
+	return target
+end
+
+function m.buildPreBuildEvents(cfg)
+	local implicitDeps = formatImplicitDeps(cfg._dependsOnTargets)
+	return emitBuildEvent(cfg, "prebuild", "prebuild", "prebuildcommands", cfg.prebuildcommands, cfg.prebuildmessage, nil, implicitDeps)
 end
 
 function m.buildPreLinkEvents(cfg, objectFiles)
-	local hasMessage = cfg.prelinkmessage ~= nil
-	local hasCommands = #cfg.prelinkcommands > 0
-	
-	if not hasMessage and not hasCommands then
-		return nil
-	end
-	
-	local prelinkTarget = path.getrelative(cfg.workspace.location, cfg.objdir) .. "/" .. cfg.project.name .. ".prelinkevents"
-	
-	local objDeps = ""
-	if objectFiles and #objectFiles > 0 then
-		objDeps = " " .. table.concat(objectFiles, " ")
-	end
-	
-	if hasMessage and not hasCommands then
-		local cmdstr = buildCommandString({}, cfg.prelinkmessage, prelinkTarget)
-
-		_p("build %s: prelink%s", prelinkTarget, objDeps)
-		_p("  prelinkcommands = %s", cmdstr)
-	else
-		local commands = os.translateCommandsAndPaths(cfg.prelinkcommands, cfg.workspace.basedir, cfg.workspace.location)
-		local cmdstr = buildCommandString(commands, cfg.prelinkmessage, prelinkTarget)
-
-		_p("build %s: prelink%s", prelinkTarget, objDeps)
-		_p("  prelinkcommands = %s", cmdstr)
-	end
-	
-	return prelinkTarget
+	local objDeps = (objectFiles and #objectFiles > 0) and table.concat(objectFiles, " ") or nil
+	return emitBuildEvent(cfg, "prelinkevents", "prelink", "prelinkcommands", cfg.prelinkcommands, cfg.prelinkmessage, objDeps, "")
 end
 
 function m.buildPostBuildEvents(cfg, targetPath)
-	local hasMessage = cfg.postbuildmessage ~= nil
-	local hasCommands = #cfg.postbuildcommands > 0
-	
-	if not hasMessage and not hasCommands then
-		return
+	local implicitDeps = targetPath and (" | " .. targetPath) or formatImplicitDeps(table.join(cfg._copyFiles or {}, cfg._customRuleOutputs or {}, cfg._dependsOnTargets or {}))
+	emitBuildEvent(cfg, "postbuild", "postbuild", "postbuildcommands", cfg.postbuildcommands, cfg.postbuildmessage, nil, implicitDeps)
+end
+
+--
+-- Return the final target path used by phony targets for a configuration.
+--
+
+local function cfgPhonyTarget(cfg)
+	local hasPostBuild = #cfg.postbuildcommands > 0 or cfg.postbuildmessage
+	if hasPostBuild then
+		return eventTargetPath(cfg, "postbuild")
 	end
-	
-	local postbuildPhony = path.getrelative(cfg.workspace.location, cfg.objdir) .. "/" .. cfg.project.name .. ".postbuild"
-	
-	if hasMessage and not hasCommands then
-		local cmdstr = buildCommandString({}, cfg.postbuildmessage, postbuildPhony)
-		_p("build %s: postbuild | %s", postbuildPhony, targetPath)
-		_p("  postbuildcommands = %s", cmdstr) 
-	else
-		local commands = os.translateCommandsAndPaths(cfg.postbuildcommands, cfg.workspace.basedir, cfg.workspace.location)
-		local cmdstr = buildCommandString(commands, cfg.postbuildmessage, postbuildPhony)
-		_p("build %s: postbuild | %s", postbuildPhony, targetPath)
-		_p("  postbuildcommands = %s", cmdstr)
-	end
+	return wksRel(cfg, cfg.buildtarget.directory) .. "/" .. cfg.buildtarget.name
 end
 
 function m.buildTargets(prj)
 	_p("# Build targets")
 	_p("")
-	
+
 	for cfg in project.eachconfig(prj) do
-		local targetPath = path.getrelative(cfg.workspace.location, cfg.buildtarget.directory) .. "/" .. cfg.buildtarget.name
-		local cfgName = ninja.key(cfg)
-		
-		local hasPostBuild = #cfg.postbuildcommands > 0 or cfg.postbuildmessage
-		if hasPostBuild then
-			local postbuildTarget = path.getrelative(cfg.workspace.location, cfg.objdir) .. "/" .. cfg.project.name .. ".postbuild"
-			_p("build %s: phony %s", cfgName, postbuildTarget)
-		else
-			_p("build %s: phony %s", cfgName, targetPath)
-		end
+		_p("build %s: phony %s", ninja.key(cfg), cfgPhonyTarget(cfg))
 	end
-	
+
 	_p("")
 end
 
 function m.projectPhonies(prj)
 	_p("# Project phony targets")
 	_p("")
-	
+
 	local firstCfg = project.getfirstconfig(prj)
 	if firstCfg then
-		local targetPath = path.getrelative(firstCfg.workspace.location, firstCfg.buildtarget.directory) .. "/" .. firstCfg.buildtarget.name
-		
-		local hasPostBuild = #firstCfg.postbuildcommands > 0 or firstCfg.postbuildmessage
-		if hasPostBuild then
-			local postbuildTarget = path.getrelative(firstCfg.workspace.location, firstCfg.objdir) .. "/" .. firstCfg.project.name .. ".postbuild"
-			_p("build %s: phony %s", prj.name, postbuildTarget)
-		else
-			_p("build %s: phony %s", prj.name, targetPath)
-		end
+		_p("build %s: phony %s", prj.name, cfgPhonyTarget(firstCfg))
 	end
-	
+
 	_p("")
 end
