@@ -1592,7 +1592,7 @@
 		end
 		]]
 
-		settings['OTHER_CFLAGS'] = table.join(flags, cfg.buildoptions)
+		settings['OTHER_CFLAGS'] = table.join(flags, toolset.getforceincludes(cfg), cfg.buildoptions)
 
 		if cfg.structmemberalign then
 			table.insert(settings['OTHER_CFLAGS'], "-fpack-struct=" .. tostring(cfg.structmemberalign))
