@@ -396,7 +396,21 @@ rule copy
 		cpp.copyrule(cfg)
 		test.capture [[
 rule copy
-  command = cmd /C "for %I in ("$in") do for %O in ("$out") do copy /B /Y "%~fI" "%~fO""
+  command = cmd /V:ON /C "set "out=$out" && for %I in ($in) do copy /B /Y "%~fI" "!out:/=\!""
+  description = Copying file $in to $out
+
+		]]
+	end
+
+	function suite.copyrule_Windows_posixShell()
+		local cfg = prepare()
+		_TARGET_OS = "windows"
+		_OPTIONS.shell = "posix"
+		cpp.copyrule(cfg)
+		_OPTIONS.shell = nil
+		test.capture [[
+rule copy
+  command = cp -f $in $out
   description = Copying file $in to $out
 
 		]]

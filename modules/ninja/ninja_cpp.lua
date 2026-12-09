@@ -209,8 +209,8 @@
 
 	function m.copyrule(cfg, toolset)
 		_p("rule copy")
-		if os.istarget("windows") then
-			_p('  command = cmd /C "for %%I in ("$in") do for %%O in ("$out") do copy /B /Y "%%~fI" "%%~fO""')
+		if os.shell() == "cmd" then
+			_p('  command = cmd /V:ON /C "set "out=$out" && for %%I in ($in) do copy /B /Y "%%~fI" "!out:/=\\!""')
 		else
 			_p(os.translateCommands("  command = {COPYFILE} $in $out"))
 		end
