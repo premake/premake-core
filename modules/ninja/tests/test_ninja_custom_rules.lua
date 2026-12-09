@@ -84,3 +84,43 @@ rule testrule
 
 		]]
 	end
+
+
+--
+-- Check that custom rule build commands are wrapped for cmd on Windows
+--
+
+	function suite.customRule_wrapsCommandsForWindows()
+		_OS = "windows"
+		rules { "TestRule" }
+		files { "test1.rule" }
+
+		local cfg = prepare()
+		cpp.buildFiles(cfg)
+
+		test.capture [[
+build test1.obj: testrule test1.rule
+  testrule_command = cmd /C "dorule ^"test1.rule^""
+  testrule_description = Rule-ing test1.rule
+		]]
+	end
+
+
+--
+-- Check that custom rule build commands are wrapped for sh on POSIX
+--
+
+	function suite.customRule_wrapsCommandsForPosix()
+		_OS = "linux"
+		rules { "TestRule" }
+		files { "test1.rule" }
+
+		local cfg = prepare()
+		cpp.buildFiles(cfg)
+
+		test.capture [[
+build test1.obj: testrule test1.rule
+  testrule_command = sh -c 'dorule "test1.rule"'
+  testrule_description = Rule-ing test1.rule
+		]]
+	end
