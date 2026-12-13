@@ -6,6 +6,7 @@ jobs:
   linux:
     runs-on: ${{ matrix.target.os }}
     strategy:
+      fail-fast: false
       matrix:
         config: [debug, release]
         depsrc: [none, contrib, system]
@@ -56,6 +57,7 @@ jobs:
   macosx:
     runs-on: macos-latest
     strategy:
+      fail-fast: false
       matrix:
         config: [debug, release]
         platform: [x64, ARM64]
@@ -78,6 +80,7 @@ jobs:
   windows:
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         config: [debug, release]
         platform: [Win32, x64, ARM64]
@@ -115,6 +118,7 @@ jobs:
   mingw:
     runs-on: windows-2022
     strategy:
+      fail-fast: false
       matrix:
         config: [debug, release]
         msystem: [mingw32, ucrt64]
@@ -168,6 +172,7 @@ jobs:
   windows-gmake-msc:
     runs-on: windows-2022
     strategy:
+      fail-fast: false
       matrix:
         config: [debug, release]
         platform: [x86, x64]
@@ -189,6 +194,7 @@ jobs:
   windows-ninja-msc:
     runs-on: windows-2022
     strategy:
+      fail-fast: false
       matrix:
         config: [debug, release]
         platform: [x86, x64]
@@ -210,6 +216,7 @@ jobs:
   linux-ninja:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         config: [debug, release]
         cc: [gcc, clang]
@@ -228,6 +235,7 @@ jobs:
   macos-ninja:
     runs-on: macos-latest
     strategy:
+      fail-fast: false
       matrix:
         config: [debug, release]
         platform: [x64, ARM64]
@@ -244,6 +252,7 @@ jobs:
   cosmopolitan:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         config: [debug, release]
         platform: [x64]
@@ -269,6 +278,7 @@ jobs:
   freebsd:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         config: [debug, release]
         platform: [x64]
@@ -308,6 +318,7 @@ jobs:
   openbsd:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         config: [debug, release]
         platform: [x64]
@@ -347,6 +358,7 @@ jobs:
   netbsd:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         config: [debug, release]
         platform: [x64]
@@ -380,6 +392,7 @@ jobs:
   dragonflybsd:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         config: [debug, release]
         platform: [x64]
@@ -411,6 +424,7 @@ jobs:
   solaris:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         config: [debug, release]
         platform: [x64]
@@ -443,6 +457,7 @@ jobs:
   omnios:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         config: [debug, release]
         platform: [x64]
