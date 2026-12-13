@@ -397,3 +397,57 @@ build all: phony
   build ProjectB: phony
 		]]
 	end
+
+
+--
+-- Check that None-kind projects are excluded from Ninja output without mutating wks.projects.
+--
+
+	function suite.skipsNoneKindProjectsWithoutMutatingWorkspace()
+		wks.projects = {}
+
+		project "App"
+		kind "ConsoleApp"
+		files { "main.cpp" }
+
+		project "Docs"
+		kind "None"
+		files { "README.md" }
+
+		wks = prepare()
+		wks_module.projects(wks)
+
+		test.isequal(2, #wks.projects)
+		test.capture [[
+subninja App.ninja
+		]]
+	end
+
+
+--
+-- Check that startproject pointing to a None-kind project falls back to supported projects.
+--
+
+	function suite.defaultTarget_ignoresNoneKindStartupProject()
+		p.action.set("ninja")
+		local wks2 = workspace "TestWorkspaceNoneStart"
+		configurations { "Debug" }
+		startproject "Docs"
+
+		project "Docs"
+		kind "None"
+		files { "README.md" }
+
+		project "App"
+		kind "ConsoleApp"
+		files { "main.cpp" }
+
+		wks2 = test.getWorkspace(wks2)
+		wks_module.defaultTarget(wks2)
+
+		test.capture [[
+
+# Default build target
+default App_Debug
+		]]
+	end

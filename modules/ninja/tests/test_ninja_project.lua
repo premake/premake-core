@@ -451,3 +451,59 @@ build bin/Debug/libMyProject2.so: link_gcc obj/Debug/main.o
 
 		test.isnil(output:find("_nil"))
 	end
+
+
+--
+-- Test that dotted target names preserve all segments before the extension for .exp/.lib
+--
+
+	function suite.sharedLibWindowsMSVC_dottedTargetName()
+		local wks = test.createWorkspace()
+		configurations { "Debug" }
+		toolset "msc"
+		_OS = "windows"
+
+		local prj = test.createProject(wks)
+		kind "SharedLib"
+		language "C++"
+		targetname "my.app"
+		files { "main.cpp" }
+		toolset "msc"
+
+		local cfg = test.getconfig(prj, "Debug")
+		cfg._objectFiles = { "obj/Debug/main.obj" }
+
+		ninja.cpp.linkTarget(cfg)
+
+		test.capture [[
+build bin/Debug/my.app.dll | bin/Debug/my.app.exp bin/Debug/my.app.lib: link_msc obj/Debug/main.obj
+  ldflags = $ldflags_MyProject2_Debug
+		]]
+	end
+
+
+--
+-- Test that postbuild events are still emitted when a project has no compiled object files
+--
+
+	function suite.postbuildWithoutObjectFiles()
+		local wks = test.createWorkspace()
+		configurations { "Debug" }
+		_OS = "linux"
+
+		local prj = test.createProject(wks)
+		kind "ConsoleApp"
+		language "C++"
+		postbuildcommands { "echo done" }
+
+		local cfg = test.getconfig(prj, "Debug")
+		cfg._objectFiles = {}
+		cfg._copyFiles = { "bin/Debug/data.txt" }
+
+		ninja.cpp.linkTarget(cfg)
+
+		test.capture [[
+build obj/Debug/MyProject2/MyProject2.postbuild: postbuild | bin/Debug/data.txt
+  postbuildcommands = sh -c 'echo done && touch "obj/Debug/MyProject2/MyProject2.postbuild"'
+		]]
+	end
