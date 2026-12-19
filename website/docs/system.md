@@ -39,20 +39,23 @@ Premake 5.0.0-alpha1 or later.
 
 ### Examples ###
 
+Set the target OS explicitly when the project always builds for the same
+operating system, regardless of the machine generating the project files.
+For example, this project targets Windows:
+
 ```lua
 workspace "MyWorkspace"
    configurations { "Debug", "Release" }
-   system { "Windows", "Unix", "Mac" }
 
-   filter "system:Windows"
-      system "windows"
-
-   filter "system:Unix"
-      system "linux"
-
-   filter "system:Mac"
-      system "macosx"
+project "MyApp"
+   kind "ConsoleApp"
+   language "C"
+   files { "main.c" }
+   system "windows"
 ```
+
+This selects Windows as the target; building the generated project still
+requires a toolchain that can build Windows binaries.
 
 ### See Also ###
 
