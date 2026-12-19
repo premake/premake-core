@@ -117,3 +117,19 @@ function suite.onExternalIncludeDirsWithLegacyToolset()
 </PropertyGroup>
 	]]
 end
+
+function suite.onExternalIncludeDirsWithSuffixedToolset()
+	toolset "msc-v143_custom"
+	externalincludedirs { "src/include" }
+	prepare()
+	test.capture [[
+<PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
+	<LinkIncremental>true</LinkIncremental>
+	<OutDir>$(ProjectDir)bin\Debug\</OutDir>
+	<IntDir>$(ProjectDir)obj\Debug\</IntDir>
+	<TargetName>MyProject</TargetName>
+	<TargetExt>.exe</TargetExt>
+	<ExternalIncludePath>src\include;$(ExternalIncludePath)</ExternalIncludePath>
+</PropertyGroup>
+	]]
+end

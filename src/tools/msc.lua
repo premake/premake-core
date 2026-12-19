@@ -29,6 +29,14 @@
 	end
 
 --
+-- Whether the toolset names an MSVC version with external include directories (v142 and later).
+--
+
+	function msc.supportsExternalIncludeDirs(cfg)
+		return isVersionGreaterOrEqualTo(cfg.toolset, "msc-v142")
+	end
+
+--
 -- Returns list of C preprocessor flags for a configuration.
 --
 
@@ -203,7 +211,7 @@
 		-- D9007: '/external:I' requires '/external:W'
 		if (#cfg.externalincludedirs > 0 or #cfg.includedirsafter > 0)
 			and cfg.externalwarnings == nil
-			and isVersionGreaterOrEqualTo(cfg.toolset, "msc-v142")
+			and msc.supportsExternalIncludeDirs(cfg)
 		then
 			table.insert(shared, msc.shared.externalwarnings.Default)
 		end
@@ -356,7 +364,7 @@
 
 		for _, dir in ipairs(extdirs or {}) do
 			dir = p.tools.getrelative(cfg.project, dir)
-			if isVersionGreaterOrEqualTo(cfg.toolset, "msc-v142") then
+			if msc.supportsExternalIncludeDirs(cfg) then
 				table.insert(result, { flag = '/external:I', value = p.quoted(dir) })
 			else
 				table.insert(result, { flag = '/I', value = p.quoted(dir) })
@@ -365,7 +373,7 @@
 
 		for _, dir in ipairs(includedirsafter or {}) do
 			dir = p.tools.getrelative(cfg.project, dir)
-			if isVersionGreaterOrEqualTo(cfg.toolset, "msc-v142") then
+			if msc.supportsExternalIncludeDirs(cfg) then
 				table.insert(result, { flag = '/external:I', value = p.quoted(dir) })
 			else
 				table.insert(result, { flag = '/I', value = p.quoted(dir) })

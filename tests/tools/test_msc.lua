@@ -510,6 +510,18 @@
 		}, msc.getstructuredincludedirs(cfg, cfg.includedirs, cfg.externalincludedirs))
 	end
 
+	function suite.supportsExternalIncludeDirs_onV141()
+		toolset "v141"
+		prepare()
+		test.isfalse(msc.supportsExternalIncludeDirs(cfg))
+	end
+
+	function suite.supportsExternalIncludeDirs_onV142()
+		toolset "v142"
+		prepare()
+		test.istrue(msc.supportsExternalIncludeDirs(cfg))
+	end
+
 --
 -- Check handling includedirsafter.
 --

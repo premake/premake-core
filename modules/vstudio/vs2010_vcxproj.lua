@@ -3031,8 +3031,9 @@
 		local dirs = vstudio.path(cfg, externaldirs)
 		if #dirs > 0 then
 			local tool, version = p.config.toolset(cfg)
-			local mscVersion = tool == p.tools.msc and version and tonumber(version:match("^v(%d+)"))
-			if _ACTION < "vs2019" or (mscVersion and mscVersion < 142) then
+			local mscVersion = tool == p.tools.msc and version and version:match("^v%d+")
+			local isOldMsc = mscVersion and not tool.supportsExternalIncludeDirs({ toolset = "msc-" .. mscVersion })
+			if _ACTION < "vs2019" or isOldMsc then
 				m.element("IncludePath", nil, "%s;$(IncludePath)", table.concat(dirs, ";"))
 			else
 				m.element("ExternalIncludePath", nil, "%s;$(ExternalIncludePath)", table.concat(dirs, ";"))
