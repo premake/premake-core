@@ -14,9 +14,9 @@ If no value is set for a configuration, the toolset's default warning level will
 |-------------|--------------------------------------------------------|
 | Off         | Do not show any warning messages.                      |
 | Default     | Use the toolset's default warning level.               |
-| Extra       | Enable the toolset's maximum warning level.            |
-| High        | Needs documentation                                    |
-| Everything  | Needs documentation                                    |
+| Extra       | Enable extra warnings (MSVC: `/W4`).                   |
+| High        | Enable a high warning level (MSVC: `/W4`).             |
+| Everything  | Enable all warnings where supported (MSVC: `/Wall`).   |
 
 ### Applies To ###
 
