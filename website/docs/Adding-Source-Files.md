@@ -44,3 +44,12 @@ Sometimes you may want to exclude all the files in a particular directory, but a
 files { "**.c" }
 removefiles { "**/Win32Specific/**" }
 ```
+
+Like `files()`, `removefiles()` resolves relative patterns from the directory containing the script.
+If the script is in `MyProject/build` and the sources are in `MyProject/src`, start both patterns with `../src/`.
+Otherwise, `**/Win32Specific/**` searches under `build` and misses files such as `src/Renderer/Win32Specific/window.cpp`.
+
+```lua
+files { "../src/**.cpp" }
+removefiles { "../src/**/Win32Specific/**" }
+```
