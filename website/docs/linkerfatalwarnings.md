@@ -8,7 +8,7 @@ linkerfatalwarnings { "warnings" }
 
 `warnings` is a list of warnings to interpret as errors.
 
-To make a specific linker warning an error in Visual Studio 2022 or later, use its MSVC linker warning number.
+Use the MSVC linker warning number to specify an individual warning.
 
 Use the special value `All` to treat all linker warnings as errors.
 
@@ -22,7 +22,7 @@ Project configurations.
 
 ### Availability ###
 
-Premake 5.0.0-beta4 or later.
+Premake 5.0.0-beta4 or later. Specifying individual linker warning numbers requires Visual Studio 2022 or later.
 
 ### Examples ###
 
@@ -32,7 +32,7 @@ Treat all linker warnings as errors:
 linkerfatalwarnings { "All" }
 ```
 
-Treat linker warning LNK4044 as an error in Visual Studio 2022 or later:
+Treat linker warning LNK4044 as an error:
 
 ```lua
 filter { "toolset:msc*" }
