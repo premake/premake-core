@@ -7,6 +7,8 @@ configmap {
 
 You may map multiple configurations in a single configuration map.
 
+Each workspace configuration is mapped only once per configuration map: the result is not looked up again in the same map, even if it is also the name of another workspace configuration. If more than one entry matches, a build configuration/platform pair takes precedence over a single name, and an exact name over a wildcard.
+
 ### Parameters ###
 
 `wks_cfg` is the workspace configuration being mapped. It can be a string representing a build configuration or a platform, or a table holding a build configuration/platform pair.
