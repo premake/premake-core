@@ -140,6 +140,23 @@
 
 
 --
+-- A mapped value which is also the name of another workspace configuration
+-- should be listed as is, and not be mapped a second time.
+--
+
+	function suite.listsAllConfigs_onMappedNameInMap()
+		configurations { "Debug", "Release", "Retail" }
+		configmap { ["Release"] = "RelWithDebInfo", ["Retail"] = "Release" }
+		prepare()
+		test.capture [[
+		Debug:
+		RelWithDebInfo:
+		Release:
+		]]
+	end
+
+
+--
 -- Any duplicate configurations created by the mapping should be removed.
 --
 
