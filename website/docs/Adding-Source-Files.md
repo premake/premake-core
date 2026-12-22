@@ -14,11 +14,16 @@ files {
 
 You can use wildcards in the file patterns to match a set of files. The wildcard \* will match files in one directory; the wildcard \*\* will match files in one directory and also recurse down into any subdirectories.
 
-Files located in other directories should be specified relative to the script file. For example, if the script is located at `MyProject/build` and the source files are at `MyProject/src`, the files should be specified as:
+Premake resolves relative paths and wildcard patterns from the directory containing the script file. This applies to both `files()` and [removefiles()](Removing-Values.md).
+
+For example, if the script is in `MyProject/build` and the sources are in `MyProject/src`, start both patterns with `../src/` to search the same source tree.
 
 ```lua
-files { "../src/*.cpp" }
+files { "../src/**.cpp" }
+removefiles { "../src/**/Win32Specific/**" }
 ```
+
+Without the `../src/` prefix, `**/Win32Specific/**` searches under `build` and misses files such as `MyProject/src/Renderer/Win32Specific/window.cpp`.
 
 Paths should always use the forward slash `/` as a separator; Premake will translate to the appropriate platform-specific separator as needed.
 
@@ -43,13 +48,4 @@ Sometimes you may want to exclude all the files in a particular directory, but a
 ```lua
 files { "**.c" }
 removefiles { "**/Win32Specific/**" }
-```
-
-Like `files()`, `removefiles()` resolves relative patterns from the directory containing the script.
-If the script is in `MyProject/build` and the sources are in `MyProject/src`, start both patterns with `../src/`.
-Otherwise, `**/Win32Specific/**` searches under `build` and misses files such as `src/Renderer/Win32Specific/window.cpp`.
-
-```lua
-files { "../src/**.cpp" }
-removefiles { "../src/**/Win32Specific/**" }
 ```
