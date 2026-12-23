@@ -44,3 +44,10 @@ Sometimes you may want to exclude all the files in a particular directory, but a
 files { "**.c" }
 removefiles { "**/Win32Specific/**" }
 ```
+
+Excludes are also specified relative to the script file.
+
+```lua
+files { "../**.c" }
+removefiles { "../**/Win32Specific/**" }
+```
