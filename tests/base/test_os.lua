@@ -185,6 +185,36 @@
 	end
 
 --
+-- Files of 2 GB and more, whose size does not fit in 32 bits
+--
+
+	if os.ishost("windows") then
+		local function with_large_file(callback)
+			local filename = tmpname()
+			os.executef('fsutil file createnew "%s" 2147483648 > nul', filename)
+			local ok, err = pcall(callback, filename)
+			os.remove(filename)
+			if not ok then
+				error(err, 0)
+			end
+		end
+
+		function suite.isfile_ReturnsTrue_OnLargeFile()
+			with_large_file(function(filename)
+				test.istrue(os.isfile(filename))
+			end)
+		end
+
+		function suite.stat_ReturnsSize_OnLargeFile()
+			with_large_file(function(filename)
+				local info = os.stat(filename)
+				test.isnotnil(info)
+				test.isequal(2147483648, info.size)
+			end)
+		end
+	end
+
+--
 -- os.linkdir() and os.linkfile() tests
 --
 

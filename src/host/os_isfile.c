@@ -18,11 +18,11 @@ int os_isfile(lua_State* L)
 int do_isfile(lua_State *L, const char *filename)
 {
 #if PLATFORM_WINDOWS
-	struct _stat buf;
+	struct _stat64 buf;
 	int res;
 	const wchar_t *wpath = luaL_convertstring(L, filename);
 	if (!wpath) return 0; /* encoding failure */
-	res = (_wstat(wpath, &buf) == 0);
+	res = (_wstat64(wpath, &buf) == 0);
 	lua_pop(L, 1);
 	if (res)
 	{
