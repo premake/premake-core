@@ -285,8 +285,7 @@
 	utility.elements.rules = function(cfg)
 		return {
 			utility.allRules,
-			utility.targetRules,
-			gmake.targetDirRules,
+			utility.preBuildRules,
 			utility.cleanRules,
 		}
 	end
@@ -301,27 +300,23 @@
 
 
 	function utility.allRules(cfg, toolset)
-		local allTargets = 'all: $(TARGETDIR) $(TARGET)'
-		for _, kind in ipairs(cfg._gmake.kinds) do
+		-- Utilities have no binary target. Keep all the default goal even when
+		-- configurations have different sets of generated files.
+		local allTargets = 'all:'
+		for _, kind in ipairs(cfg.project._gmake.kinds) do
 			allTargets = allTargets .. ' $(' .. kind .. ')'
 		end
-		_p(allTargets)
-		_p('\t@:')
+		_p('.PHONY: all')
+		_p(allTargets .. ' | prebuild')
+		_p('\t$(PRELINKCMDS)')
+		_p('\t$(POSTBUILDCMDS)')
 		_p('')
 	end
 
 
-	function utility.targetRules(cfg, toolset)
-		local targets = ''
-
-		for _, kind in ipairs(cfg._gmake.kinds) do
-			targets = targets .. '$(' .. kind .. ') '
-		end
-
-		_p('$(TARGET): %s', targets)
+	function utility.preBuildRules(cfg, toolset)
+		_p('prebuild:')
 		_p('\t$(PREBUILDCMDS)')
-		_p('\t$(PRELINKCMDS)')
-		_p('\t$(POSTBUILDCMDS)')
 		_p('')
 	end
 
@@ -364,7 +359,7 @@
 			dependencies = dependencies .. " " .. table.concat(p.esc(file.buildinputs), " ")
 		end
 
-		_p('%s: %s', outputs, dependencies)
+		_p('%s: %s | prebuild', outputs, dependencies)
 
 		if file.buildmessage then
 			_p('\t@echo %s', p.quote(file.buildmessage))
