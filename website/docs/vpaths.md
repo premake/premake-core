@@ -4,7 +4,7 @@ Places files into groups or "virtual paths", rather than the default behavior of
 vpaths { ["group"] = "pattern(s)" }
 ```
 
-Note that Lua tables do not maintain any ordering between key-value pairs, so there is no precedence between the supplied rules. That is, you can't write a rule that rewrites the results of an earlier rule, since there is no guarantee in which order the rules will run.
+Premake uses the first matching rule. Inherited workspace rules are tried before rules added by a project, and separate calls to `vpaths` are tried in order. Lua tables do not maintain any ordering between key-value pairs, however, so overlapping rules supplied as keys in the same table have no guaranteed precedence.
 
 ### Parameters ###
 
@@ -61,3 +61,15 @@ vpaths {
    ["Docs"] = "**.txt"
 }
 ```
+
+When patterns overlap, use separate calls with the more specific rule first. Patterns are relative to the directory of the script declaring them. For example, in `app/premake5.lua`, where `public` is a sibling directory of `app`:
+
+```lua
+vpaths { ["Public API"] = "../public/**.h" }
+vpaths { ["Specific headers"] = "include/**.h" }
+vpaths { ["Headers"] = "**.h" }
+```
+
+Assuming no inherited rule already matches these files, a header under `public` appears in "Public API", a header under `app/include` appears in "Specific headers", and other headers under `app` appear in "Headers".
+
+An inherited workspace catch-all can match before these project rules, preventing the specific mappings from taking effect. To give a project-specific mapping priority, place the default mapping in the project after the specific mapping instead of inheriting it from the workspace.
