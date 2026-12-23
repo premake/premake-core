@@ -56,6 +56,52 @@ function m.gettoolset(cfg)
 end
 
 
+--
+-- Compiler options are written for a command line, where one string can hold
+-- several arguments, such as "-x c++" or '-include "my header.h"'. Split them the
+-- way the shell would, since each argument is a separate entry in the database.
+--
+
+function m.splitoptions(options)
+	local iscmd = (os.shell() == "cmd")
+	local result = {}
+
+	for _, option in ipairs(options) do
+		local arg, quote
+		local i = 1
+
+		while i <= #option do
+			local ch = option:sub(i, i)
+			local nextch = option:sub(i + 1, i + 1)
+			local escapable = iif(iscmd, '"', iif(quote, '["\\$`]', '.'))
+
+			if ch == "\\" and quote ~= "'" and nextch:find(escapable) then
+				arg = (arg or "") .. nextch
+				i = i + 1
+			elseif ch == quote then
+				quote = nil
+			elseif quote then
+				arg = arg .. ch
+			elseif ch == '"' or (ch == "'" and not iscmd) then
+				quote = ch
+				arg = arg or ""
+			elseif ch:find("%s") then
+				table.insert(result, arg)
+				arg = nil
+			else
+				arg = (arg or "") .. ch
+			end
+
+			i = i + 1
+		end
+
+		table.insert(result, arg)
+	end
+
+	return result
+end
+
+
 function m.getflags(cfg, toolset, fcfg, tool)
 	local flags = {}
 	toolset = toolset or m.gettoolset(cfg)
@@ -134,12 +180,12 @@ function m.getflags(cfg, toolset, fcfg, tool)
 	-- 
 
 	-- Compile flags and join together
-	flags = table.join(flags,
+	flags = table.join(m.splitoptions(flags),
 						toolset.getdefines(defines, proxy),
 						toolset.getundefines(undefines),
 						allincludedirflags,
-						toolset.getforceincludes({ project = cfg.project, forceincludes = forceincludes }),
-						buildoptions)
+						m.splitoptions(toolset.getforceincludes({ project = cfg.project, forceincludes = forceincludes })),
+						m.splitoptions(buildoptions))
 
 	return flags
 end
