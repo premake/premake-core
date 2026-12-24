@@ -128,17 +128,36 @@ The following tokens are removed in 5.0.0:
 
 ### Path in commands
 
-Paths in Premake should be relative to premake script in which they appears.
+Relative paths in Premake are interpreted relative to the Premake script in which they appear.
 
-When you specify a path inside a commands, you have to wrap path inside `%[]` to allow correct transformation for the generator.
+Wrap file or directory paths in commands with `%[]` so the generator can make them relative to the generated project, adjust path separators, and quote them.
 
-i.e.
+For example:
 
 ```lua
 buildcommands {
 	"{COPYFILE} %[%{!file.abspath}] %[%{!sln.location}/%{file.basename}]"
 }
 ```
+
+Wrap only values that are paths. Tokens such as `%{cfg.buildtarget.basename}` and `%{cfg.buildtarget.extension}` describe parts of a file name, not paths, so use them without `%[]`:
+
+```lua
+postbuildcommands {
+	"{ECHO} output=%[%{!cfg.buildtarget.abspath}]",
+	"{ECHO} extension=%{cfg.buildtarget.extension}"
+}
+```
+
+The `!` in a value token requests an absolute path, but enclosing that token in `%[]` can still make the result relative to the generated project. If you need to print the absolute build target path instead, leave it outside of `%[]` and quote it yourself:
+
+```lua
+postbuildcommands {
+	'{ECHO} "%{!cfg.buildtarget.abspath}"'
+}
+```
+
+Some generators also replace certain value tokens with their own variables, such as Visual Studio's `$(TargetName)`. That substitution can occur without `%[]`; use the path wrapper for paths that need to be transformed for the generated project.
 
 ### Symbolic Links
 
