@@ -62,14 +62,40 @@ vpaths {
 }
 ```
 
-When patterns overlap, use separate calls with the more specific rule first. Patterns are relative to the directory of the script declaring them. For example, in `app/premake5.lua`, where `public` is a sibling directory of `app`:
+When patterns overlap, use separate calls with the more specific rule first. Relative patterns are resolved from the directory of the script declaring them.
 
-```lua
-vpaths { ["Public API"] = "../public/**.h" }
-vpaths { ["Specific headers"] = "include/**.h" }
-vpaths { ["Headers"] = "**.h" }
+For example, given this directory layout:
+
+```text
+premake5.lua
+app/
+   premake5.lua
+   include/some_header.h
+   other.h
+public/
+   public.h
 ```
 
-Assuming no inherited rule already matches these files, a header under `public` appears in "Public API", a header under `app/include` appears in "Specific headers", and other headers under `app` appear in "Headers".
+The workspace script (`premake5.lua` at the root) includes the project script:
+
+```lua
+workspace "Demo"
+   configurations { "Debug" }
+   include "app"
+```
+
+In `app/premake5.lua`:
+
+```lua
+project "DemoApp"
+   kind "StaticLib"
+   language "C++"
+   files { "../public/**.h", "**.h" }
+   vpaths { ["Public API"] = "../public/**.h" }
+   vpaths { ["Specific headers"] = "include/**.h" }
+   vpaths { ["Headers"] = "**.h" }
+```
+
+Assuming no inherited rule already matches these files, `public/public.h` appears in "Public API", `app/include/some_header.h` in "Specific headers", and `app/other.h` in "Headers". From the root script, the same specific pattern would instead be `app/include/**.h`.
 
 An inherited workspace catch-all can match before these project rules, preventing the specific mappings from taking effect. To give a project-specific mapping priority, place the default mapping in the project after the specific mapping instead of inheriting it from the workspace.
