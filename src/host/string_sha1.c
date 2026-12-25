@@ -89,10 +89,18 @@ void sha1_hashBlock(sha1nfo *s)
 	s->state[4] += e;
 }
 
+static int sha1_isLittleEndian(void)
+{
+	const uint32_t one = 1;
+	return *(const uint8_t*)&one;
+}
+
 void sha1_addUncounted(sha1nfo *s, uint8_t data)
 {
 	uint8_t * const b = (uint8_t*)s->buffer;
-	b[s->bufferOffset ^ 3] = data;
+
+	// SHA-1 reads its words as big-endian
+	b[sha1_isLittleEndian() ? s->bufferOffset ^ 3 : s->bufferOffset] = data;
 	s->bufferOffset++;
 	if (s->bufferOffset == BLOCK_LENGTH)
 	{
@@ -139,13 +147,16 @@ uint8_t* sha1_result(sha1nfo *s)
 	sha1_pad(s);
 
 	// Swap byte order back
-	for (i = 0; i < 5; i++)
+	if (sha1_isLittleEndian())
 	{
-		s->state[i] =
-			(((s->state[i]) << 24) & 0xff000000)
-			| (((s->state[i]) << 8) & 0x00ff0000)
-			| (((s->state[i]) >> 8) & 0x0000ff00)
-			| (((s->state[i]) >> 24) & 0x000000ff);
+		for (i = 0; i < 5; i++)
+		{
+			s->state[i] =
+				(((s->state[i]) << 24) & 0xff000000)
+				| (((s->state[i]) << 8) & 0x00ff0000)
+				| (((s->state[i]) >> 8) & 0x0000ff00)
+				| (((s->state[i]) >> 24) & 0x000000ff);
+		}
 	}
 
 	// Return pointer to hash (20 characters)
