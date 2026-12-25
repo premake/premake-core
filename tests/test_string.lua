@@ -48,6 +48,24 @@
 
 
 --
+-- string.sha1() tests. Each byte of the hash is written low digit first.
+--
+
+	function suite.sha1_onEmptyString()
+		test.isequal("AD933AEEE5B6B4D02355FBFE59068109FA8D7090", string.sha1(""))
+	end
+
+	function suite.sha1_onSingleBlock()
+		test.isequal("9A99E363746018A6ABE3521787052CC6C90D8DD9", string.sha1("abc"))
+	end
+
+	function suite.sha1_onMultipleBlocks()
+		test.isequal("4889E344C1B32DE6ABEAA41A9F15925E5E64071F", string.sha1("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"))
+	end
+
+
+
+--
 -- string.startswith() tests
 --
 
