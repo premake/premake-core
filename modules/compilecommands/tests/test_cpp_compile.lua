@@ -281,6 +281,163 @@
 
 
 --
+-- Options that hold several arguments have to be split, since every entry of "arguments"
+-- is passed to the compiler as it is.
+--
+
+	function suite.splits_forceincludes()
+		toolset "clang"
+		forceincludes { "include/pre.h", "include/my pre.h" }
+		files { "hello.cpp" }
+
+		local cfg = prepare()
+		local args = compilecommands.generate(wks, "Debug", "")
+
+		local expected = {
+			{
+				directory = path.getabsolute(prj.location),
+				file = path.getabsolute("hello.cpp"),
+				arguments = {
+					"clang++",
+					"-include",
+					"include/pre.h",
+					"-include",
+					"include/my pre.h",
+					path.getabsolute("hello.cpp"),
+					"-o",
+					path.getabsolute("obj/Debug/hello.o"),
+				},
+				output = path.getabsolute("obj/Debug/hello.o"),
+			}
+		}
+
+		test.isequal(expected, args)
+	end
+
+
+	function suite.splits_compileas()
+		toolset "clang"
+		files { "hello.c" }
+
+		filter "files:hello.c"
+			compileas "C++"
+		filter {}
+
+		local cfg = prepare()
+		local args = compilecommands.generate(wks, "Debug", "")
+
+		local expected = {
+			{
+				directory = path.getabsolute(prj.location),
+				file = path.getabsolute("hello.c"),
+				arguments = {
+					"clang++",
+					"-x",
+					"c++",
+					path.getabsolute("hello.c"),
+					"-o",
+					path.getabsolute("obj/Debug/hello.o"),
+				},
+				output = path.getabsolute("obj/Debug/hello.o"),
+			}
+		}
+
+		test.isequal(expected, args)
+	end
+
+
+	function suite.splits_architecture_on_macosx()
+		toolset "clang"
+		system "macosx"
+		architecture "x86_64"
+		files { "hello.cpp" }
+
+		local cfg = prepare()
+		local args = compilecommands.generate(wks, "Debug", "")
+
+		local expected = {
+			{
+				directory = path.getabsolute(prj.location),
+				file = path.getabsolute("hello.cpp"),
+				arguments = {
+					"clang++",
+					"-arch",
+					"x86_64",
+					path.getabsolute("hello.cpp"),
+					"-o",
+					path.getabsolute("obj/Debug/hello.o"),
+				},
+				output = path.getabsolute("obj/Debug/hello.o"),
+			}
+		}
+
+		test.isequal(expected, args)
+	end
+
+
+	function suite.splits_buildoptions()
+		toolset "clang"
+		_OPTIONS.shell = "posix"
+		buildoptions { "-Wall  -Wextra", '-DA="b c"', "-DD=\\\"e\\\"", "-DF='g h'" }
+		files { "hello.cpp" }
+
+		local cfg = prepare()
+		local args = compilecommands.generate(wks, "Debug", "")
+
+		local expected = {
+			{
+				directory = path.getabsolute(prj.location),
+				file = path.getabsolute("hello.cpp"),
+				arguments = {
+					"clang++",
+					"-Wall",
+					"-Wextra",
+					"-DA=b c",
+					'-DD="e"',
+					"-DF=g h",
+					path.getabsolute("hello.cpp"),
+					"-o",
+					path.getabsolute("obj/Debug/hello.o"),
+				},
+				output = path.getabsolute("obj/Debug/hello.o"),
+			}
+		}
+
+		test.isequal(expected, args)
+	end
+
+
+	function suite.splits_buildoptions_for_cmd()
+		toolset "clang"
+		_OPTIONS.shell = "cmd"
+		buildoptions { '-I"C:\\my dir\\inc" -Wall', "-DD=\\\"e\\\"" }
+		files { "hello.cpp" }
+
+		local cfg = prepare()
+		local args = compilecommands.generate(wks, "Debug", "")
+
+		local expected = {
+			{
+				directory = path.getabsolute(prj.location),
+				file = path.getabsolute("hello.cpp"),
+				arguments = {
+					"clang++",
+					'-IC:\\my dir\\inc',
+					"-Wall",
+					'-DD="e"',
+					path.getabsolute("hello.cpp"),
+					"-o",
+					path.getabsolute("obj/Debug/hello.o"),
+				},
+				output = path.getabsolute("obj/Debug/hello.o"),
+			}
+		}
+
+		test.isequal(expected, args)
+	end
+
+
+--
 -- Check that files with per-file configuration inherit project-level cppdialect and vectorextensions.
 --
 
