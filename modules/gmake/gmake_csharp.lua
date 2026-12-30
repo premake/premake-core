@@ -191,26 +191,20 @@
 		local toolset = p.tools.dotnet
 		local ext = gmake.getmakefilename(prj, true)
 		local makefile = path.getname(p.filename(prj, ext))
-		local response = gmake.cs.getresponsefilename(prj)
 
-		_p('$(RESPONSE): %s', makefile)
+		_p('$(RESPONSE): %s | $(OBJDIR)', makefile)
 		_p('\t@echo Generating response file', prj.name)
 
 		_p('ifeq (posix,$(SHELLTYPE))')
-			_x('\t$(SILENT) rm -f $(RESPONSE)')
+			_p('\t$(SILENT) : > $(RESPONSE)')
 		_p('else')
-			_x('\t$(SILENT) if exist $(RESPONSE) del %s', path.translate(response, '\\'))
+			_p('\t$(SILENT) type nul > $(RESPONSE)')
 		_p('endif')
 
 		local sep = os.istarget("windows") and "\\" or "/"
-		local tr = project.getsourcetree(prj)
-		p.tree.traverse(tr, {
-			onleaf = function(node, depth)
-				if toolset.fileinfo(node).action == "Compile" then
-					_x('\t@echo %s >> $(RESPONSE)', path.translate(node.relpath, sep))
-				end
-			end
-		})
+		cs.eachCompileFile(prj, toolset, function(fname)
+			_x('\t@echo %s >> $(RESPONSE)', path.translate(fname, sep))
+		end)
 		_p('')
 	end
 
@@ -287,16 +281,41 @@
 	end
 
 
-	function gmake.csSources(prj, toolset)
-		local cfg = project.getfirstconfig(prj)
-
-		_p('SOURCES += \\')
-		cs.listsources(prj, function(node)
-			local fcfg = fileconfig.getconfig(node, cfg)
-			local info = toolset.fileinfo(fcfg)
-			if info.action == "Compile" then
-				return node.relpath
+	-- Use the same configuration-specific inputs for Make's dependencies
+	-- and for the response file passed to the C# compiler.
+	function cs.eachCompileFile(prj, toolset, emit)
+		local configs = {}
+		for cfg in project.eachconfig(prj) do
+			table.insert(configs, cfg)
+		end
+		p.tree.traverse(project.getsourcetree(prj), {
+			onleaf = function(node)
+				local included = {}
+				for _, cfg in ipairs(configs) do
+					local fcfg = fileconfig.getconfig(node, cfg)
+					if fcfg and not fcfg.excludefrombuild and fcfg.buildaction ~= "None"
+						and toolset.fileinfo(fcfg).action == "Compile" then
+						local pattern = p.esc(cfg.shortname):gsub("%%", "\\%%")
+						table.insert(included, pattern)
+					end
+				end
+				if #included == 0 then
+					return
+				end
+				if #included < #configs then
+					_p('ifneq (,$(filter %s,$(config)))', table.concat(included, " "))
+				end
+				emit(node.relpath)
+				if #included < #configs then
+					_p('endif')
+				end
 			end
+		})
+	end
+
+	function gmake.csSources(prj, toolset)
+		cs.eachCompileFile(prj, toolset, function(fname)
+			_x('SOURCES += %s', fname)
 		end)
 		_p('')
 	end
