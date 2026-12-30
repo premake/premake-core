@@ -8,8 +8,8 @@ architecture ("value")
 
 `value` is one of:
 
-| Value       | Description | Notes |
-|-------------|-------------|-------|
+| Value       | Description |
+|-------------|-------------|
 | universal   | Universal binaries supported by iOS and macOS |
 | x86         | x86 Architecture |
 | x86_64      | x86_64 Architecture |
@@ -26,8 +26,8 @@ architecture ("value")
 
 Additional values that are aliases for the above:
 
-| Value | Description |
-|-------|-------------|
+| Value | Description | Notes |
+|-------|-------------|-------|
 | ARM64 | Alias for `AARCH64` |
 | amd64 | Alias for `x86_64` |
 | i386  | Alias for `x86` | Deprecated in Premake 5.0.0-beta8. Use `x86` with `buildoptions { '-march=i386' }`. |
