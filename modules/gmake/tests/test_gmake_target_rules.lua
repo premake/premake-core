@@ -77,3 +77,32 @@ $(dir $(TARGETDIR))PkgInfo:
 $(dir $(TARGETDIR))Info.plist:
 		]]
 	end
+
+--
+-- Utility projects run build events without a binary target.
+--
+
+	function suite.utilityBuildEvents()
+		kind "Utility"
+		local cfg = test.getconfig(prj, "Debug")
+		gmake.utility.initialize(cfg.project)
+		gmake.utility.createFileTable(cfg.project)
+		gmake.utility.allRules(cfg)
+		test.capture [[
+.PHONY: all
+all: | prebuild
+	$(PRELINKCMDS)
+	$(POSTBUILDCMDS)
+		]]
+	end
+
+	function suite.utilityFileWaitsForPrebuild()
+		gmake.utility.outputFileRules(nil, {
+			source = "input.txt",
+			buildinputs = { "settings.txt" },
+			buildoutputs = { "output.txt" },
+		})
+		test.capture [[
+output.txt: input.txt settings.txt | prebuild
+		]]
+	end
