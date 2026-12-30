@@ -8,9 +8,9 @@ linkerfatalwarnings { "warnings" }
 
 `warnings` is a list of warnings to interpret as errors.
 
-For Visual Studio, the MSC warning number should be used to specify the warning. On other compilers, the warning should be identified by name.
+Use the MSVC linker warning number to specify an individual warning.
 
-In addition, Premake provides the special value `All` to turn on all linker warnings.
+Use the special value `All` to treat all linker warnings as errors.
 
 | Value | Description                         |
 |-------|-------------------------------------|
@@ -22,13 +22,25 @@ Project configurations.
 
 ### Availability ###
 
-Premake 5.0.0-alpha1 or later. Special value `All` available since Premake 5.0-beta5 or later.
+Premake 5.0.0-beta4 or later. Specifying individual linker warning numbers requires Visual Studio 2022 or later.
 
 ### Examples ###
 
+Treat all linker warnings as errors:
+
 ```lua
-filter { "toolset:msc" }
-	fatalwarnings { "4044" } -- unrecognized option 'option'; ignored
+linkerfatalwarnings { "All" }
+```
+
+Treat linker warning LNK4044 as an error:
+
+```lua
+filter { "toolset:msc*" }
+	linkerfatalwarnings { "4044" } -- unrecognized option 'option'; ignored
 
 filter {}
 ```
+
+### See Also ###
+
+* [fatalwarnings](fatalwarnings.md) for compiler warnings.
