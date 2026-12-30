@@ -147,6 +147,119 @@
 
 
 --
+-- A mapped value should not be mapped again if it is also the name of
+-- another workspace configuration in the same map.
+--
+
+	function suite.mapsOnlyOnce_onBuildCfgMap()
+		project ("MyProject")
+		configmap { ["Debug"] = "Release", ["Release"] = "Debug" }
+		prepare("Debug")
+		test.isequal("Release", cfg.buildcfg)
+		prepare("Release")
+		test.isequal("Debug", cfg.buildcfg)
+	end
+
+	function suite.mapsOnlyOnce_onPlatformMap()
+		platforms { "Shared", "Static" }
+		project ("MyProject")
+		configmap { ["Shared"] = "Static", ["Static"] = "Shared" }
+		prepare("Debug", "Shared")
+		test.isequal("Static", cfg.platform)
+		prepare("Debug", "Static")
+		test.isequal("Shared", cfg.platform)
+	end
+
+	function suite.mapsOnlyOnce_onTuples()
+		platforms { "Win32", "Linux" }
+		project ("MyProject")
+		configmap {
+			[{"Debug", "Win32"}] = { "Release", "Linux" },
+			[{"Release", "Linux"}] = { "Debug", "Win32" },
+		}
+		prepare("Debug", "Win32")
+		test.isequal({ "Release", "Linux" }, { cfg.buildcfg, cfg.platform })
+		prepare("Release", "Linux")
+		test.isequal({ "Debug", "Win32" }, { cfg.buildcfg, cfg.platform })
+	end
+
+	function suite.mapsBothNames_onSingleMap()
+		platforms { "Shared", "Static" }
+		project ("MyProject")
+		configmap { ["Debug"] = "Development", ["Shared"] = "DLL" }
+		prepare("Debug", "Shared")
+		test.isequal({ "Development", "DLL" }, { cfg.buildcfg, cfg.platform })
+	end
+
+
+--
+-- Separate configuration maps are still applied one after the other,
+-- in script order.
+--
+
+	function suite.appliesMapsInOrder_onSeparateMaps()
+		project ("MyProject")
+		configmap { ["Debug"] = "Development" }
+		configmap { ["Development"] = "Profile" }
+		prepare("Debug")
+		test.isequal("Profile", cfg.buildcfg)
+	end
+
+
+--
+-- If more than one entry of a map matches, the most specific one should win.
+--
+
+	function suite.prefersExactName_overWildcard()
+		project ("MyProject")
+		configmap { ["*"] = "Other", ["Deb*"] = "Development", ["Release"] = "Production" }
+		prepare("Release")
+		test.isequal("Production", cfg.buildcfg)
+		prepare("Debug")
+		test.isequal("Development", cfg.buildcfg)
+	end
+
+	function suite.prefersTuple_overSingle()
+		platforms { "Win32", "Linux" }
+		project ("MyProject")
+		configmap {
+			["Debug"] = "Development",
+			["Win32"] = "x86",
+			[{"Debug", "Win32"}] = { "Production", "x86_64" },
+		}
+		prepare("Debug", "Win32")
+		test.isequal({ "Production", "x86_64" }, { cfg.buildcfg, cfg.platform })
+		prepare("Debug", "Linux")
+		test.isequal({ "Development", "Linux" }, { cfg.buildcfg, cfg.platform })
+	end
+
+
+--
+-- The closest match should not map a value a second time either.
+--
+
+	function suite.findClosestMatch_mapsOnlyOnce()
+		platforms { "Win32", "Linux" }
+		project ("MyProject")
+		removeplatforms "*"
+		platforms { "Embedded" }
+		configmap { ["Debug"] = "Release", ["Release"] = "Debug" }
+		prepare("Debug", "Embedded")
+		cfg = premake.project.findClosestMatch(cfg.project, "Debug", "Win32")
+		test.isequal({ "Release", "Embedded" }, { cfg.buildcfg, cfg.platform })
+	end
+
+	function suite.findClosestMatch_mapsFirstValue_onNoMatch()
+		platforms { "Win32", "Linux" }
+		project ("MyProject")
+		configmap { ["Debug"] = "Development", ["Win32"] = "x86" }
+		prepare("Debug", "Win32")
+		cfg = premake.project.findClosestMatch(cfg.project, "Unknown", "Unknown")
+		test.isequal({ "Development", "x86" }, { cfg.buildcfg, cfg.platform })
+	end
+
+
+--
 -- To allow some measure of global configuration, config maps that are contained
 -- in configuration blocks are allowed to bubble up to the project level.
 --

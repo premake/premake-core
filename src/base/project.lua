@@ -42,6 +42,17 @@
 
 
 --
+-- Fetch a configuration by the names used in the project, without applying
+-- the project's configuration maps.
+--
+
+	local function findConfig(prj, buildcfg, platform)
+		return prj.configs[(buildcfg or "*") .. (platform or "")]
+	end
+
+
+
+--
 -- Returns an iterator function for the configuration objects contained by
 -- the project. Each configuration corresponds to a build configuration/
 -- platform pair (i.e. "Debug|x86") as specified in the workspace.
@@ -64,7 +75,8 @@
 		return function ()
 			i = i + 1
 			if i <= count then
-				local cfg = project.getconfig(prj, configs[i][1], configs[i][2])
+				-- these pairs have been through the configuration maps already
+				local cfg = findConfig(prj, configs[i][1], configs[i][2])
 				if not seen[cfg] then
 					seen[cfg] = true
 					return cfg
@@ -110,9 +122,11 @@
 			platform = prj.platforms[1]
 		end
 
-		-- Now I should have a workable pairing
+		-- Now I should have a workable pairing. The names have been mapped above,
+		-- only map them again if one was replaced by an unmapped first value.
 
-		return project.getconfig(prj, buildcfg, platform)
+		return findConfig(prj, buildcfg, platform)
+			or project.getconfig(prj, buildcfg, platform)
 
 	end
 
@@ -144,8 +158,7 @@
 		platform = pairing[2]
 
 		-- look up and return the associated config
-		local key = (buildcfg or "*") .. (platform or "")
-		return prj.configs[key]
+		return findConfig(prj, buildcfg, platform)
 	end
 
 
@@ -511,6 +524,45 @@
 
 
 --
+-- Returns the entries of a configuration map as a list, most specific first:
+-- build configuration/platform pairs before single names, and exact names
+-- before wildcards. The order returned by pairs() changes from run to run.
+--
+
+	local function sortedMapEntries(map)
+		local entries = {}
+
+		for pattern, replacements in pairs(map) do
+			if type(pattern) ~= "table" then
+				pattern = { pattern }
+			end
+
+			local name = table.concat(pattern, "|")
+			table.insert(entries, {
+				pattern = pattern,
+				replacements = replacements,
+				name = name,
+				isWildcard = name:find("*", 1, true) ~= nil,
+			})
+		end
+
+		table.sort(entries, function (a, b)
+			if #a.pattern ~= #b.pattern then
+				return #a.pattern > #b.pattern
+			elseif a.isWildcard ~= b.isWildcard then
+				return b.isWildcard
+			elseif #a.name ~= #b.name then
+				return #a.name > #b.name
+			else
+				return a.name < b.name
+			end
+		end)
+
+		return entries
+	end
+
+
+--
 -- Given a build config/platform pairing, applies any project configuration maps
 -- and returns a new (or the same) pairing.
 --
@@ -535,25 +587,34 @@
 			return true
 		end
 
-		local maps = prj.configmap or {}
-		for mi = 1, #maps do
-			for pattern, replacements in pairs(maps[mi]) do
-				if type(pattern) ~= "table" then
-					pattern = { pattern }
-				end
+		-- Test all of the patterns in a map against the original pair. A value which
+		-- was just mapped must not be mapped again by another entry of the same map.
+		local applyMap = function(map, pairing)
+			local mapped = {}
+
+			for _, entry in ipairs(sortedMapEntries(map)) do
+				local pattern = entry.pattern
+				local replacements = entry.replacements
 
 				-- does this pattern match any part of the pair? If so,
 				-- replace it with the corresponding values
 				for i = 1, #pairing do
 					if testpattern(pattern, pairing, i) then
 						if #pattern == 1 and #replacements == 1 then
-							pairing[i] = replacements[1]
+							mapped[i] = mapped[i] or replacements[1]
 						else
-							pairing = { replacements[1], replacements[2] }
+							return { replacements[1], replacements[2] }
 						end
 					end
 				end
 			end
+
+			return { mapped[1] or pairing[1], mapped[2] or pairing[2] }
+		end
+
+		local maps = prj.configmap or {}
+		for mi = 1, #maps do
+			pairing = applyMap(maps[mi], pairing)
 		end
 
 		return pairing
