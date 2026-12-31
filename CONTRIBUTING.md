@@ -4,7 +4,7 @@ Thanks for your interest in contributing to Premake! :tada: We love getting [pul
 
 We want to keep it as easy as possible to contribute changes. These guidelines are intended to help smooth that process, and allow us to review and approve your changes quickly and easily. Improvements are always welcome! Feel free to [open an issue][issue-tracker] or [submit a new pull request][submit-pr]. And finally, these are just guidelines, not rules, so use your best judgement when necessary.
 
-We do everything in [Git][git] hosted on [GitHub][github]. If you're new to this environment, you may want to begin with [Getting Started with GitHub](gh-start) and [Thinkful's GitHub Pull Request Tutorial](thinkful).
+We do everything in [Git][git] hosted on [GitHub][github]. If you're new to this environment, you may want to begin with [Getting Started with GitHub][gh-start] and [Creating a pull request from a fork][fork-pr].
 
 ## Reporting Bugs
 
@@ -44,11 +44,11 @@ You've created a new fix or feature for Premake. Awesome!
 
 4. Give us a moment. Premake is maintained by volunteers in their free time, so we might not be able to respond right away. We're working on improving our turnaround time with resources like this guide and [our OpenCollective][collective].
 
-If you're not sure what any of that means, check out [Getting Started with GitHub](gh-start) and [Thinkful's GitHub Pull Request Tutorial](thinkful) for a complete walkthrough of the process. Gain a life skill!
+If you're not sure what any of that means, check out [Getting Started with GitHub][gh-start] and [Creating a pull request from a fork][fork-pr] for a complete walkthrough of the process. Gain a life skill!
 
 Some tips...
 
-- Don't hesitate to ask questions on the [issue tracker](issue-tracker) if you get stuck. We're always happy to help people who are trying to contribute. Help us help you help us!
+- Don't hesitate to ask questions on the [issue tracker][issue-tracker] if you get stuck. We're always happy to help people who are trying to contribute. Help us help you help us!
 
 - See [BUILD.txt](https://github.com/premake/premake-core/blob/master/BUILD.txt) for help getting your first build of Premake working. Be sure to run the unit tests!
 
@@ -91,10 +91,10 @@ Some tips...
 
 
 [collective]: https://opencollective.com/premake
-[gh-start]: https://help.github.com/en/categories/getting-started-with-github
+[gh-start]: https://docs.github.com/en/get-started
 [git]: https://git-scm.com
 [github]: https://github.com
 [how-to-ask]: https://stackoverflow.com/help/how-to-ask
 [issue-tracker]: https://github.com/premake/premake-core/issues
 [submit-pr]: https://github.com/premake/premake-core/pulls
-[thinkful]: https://www.thinkful.com/learn/github-pull-request-tutorial/
+[fork-pr]: https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request-from-a-fork
