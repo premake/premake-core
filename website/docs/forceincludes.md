@@ -6,7 +6,7 @@ forceincludes  { "files" }
 
 ### Parameters ###
 
-`files` specifies a list of files to be force included. Paths should be specified relative to the currently running script file.
+`files` specifies a list of files to be force included. Paths should be specified relative to the currently running script file. A bare filename such as `config.h` is looked up on the compiler's include search path.
 
 ### Applies To ###
 
@@ -20,4 +20,11 @@ Premake 5.0.0-alpha1 or later.
 
 ```lua
 forceincludes { "stdafx.h" }
+```
+
+Force-include `include/config.h`:
+
+```lua
+includedirs { "include" }
+forceincludes { "config.h" }
 ```
