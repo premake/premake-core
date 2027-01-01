@@ -722,6 +722,13 @@
 		test.contains({ "-shared", "-Wl,-soname=libMyProject.so" }, gcc.getldflags(cfg))
 	end
 
+	function suite.ldflags_onSolarisSharedLib()
+		system "solaris"
+		kind "SharedLib"
+		prepare()
+		test.contains({ "-shared", "-Wl,-h,libMyProject.so" }, gcc.getldflags(cfg))
+	end
+
 	function suite.ldflags_onWindows_onWholeArchive()
 		system "windows"
 		links { "MyProject2" }
@@ -1804,6 +1811,16 @@ end
 		prepare()
 
 		test.isequal({ "-Wl,-rpath,'$$ORIGIN/libs'", "-Wl,-z,origin" }, gcc.getrunpathdirs(cfg, paths))
+	end
+
+	function suite.runpathdirs_onRelativeDir_solaris()
+		local paths = { "libs" }
+
+		system "solaris"
+		runpathdirs(paths)
+		prepare()
+
+		test.isequal({ "-Wl,-rpath,'$$ORIGIN/libs'" }, gcc.getrunpathdirs(cfg, paths))
 	end
 
 	function suite.runpathdirs_onAbsoluteDir()	

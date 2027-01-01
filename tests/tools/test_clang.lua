@@ -880,6 +880,13 @@ end
 		test.contains({ "-shared", "-Wl,-soname=libMyProject.so" }, clang.getldflags(cfg))
 	end
 
+	function suite.ldflags_onSolarisSharedLib()
+		system "solaris"
+		kind "SharedLib"
+		prepare()
+		test.contains({ "-shared", "-Wl,-h,libMyProject.so" }, clang.getldflags(cfg))
+	end
+
 
 --
 -- Check handling of Run-Time Library flags.
