@@ -333,6 +333,7 @@
 		return {
 			cpp.tools,
 			gmake.target,
+			cpp.importLibrary,
 			gmake.objdir,
 			cpp.pch,
 			cpp.defines,
@@ -390,6 +391,38 @@
 		if tool then
 			_p('RESCOMP = %s', tool)
 		end
+	end
+
+
+	-- The msc toolset doesn't pass the import library's path to the linker.
+
+	local function hasImportLibrary(cfg)
+		return cfg.system == p.WINDOWS and cfg.kind == p.SHAREDLIB and cfg.useimportlib ~= p.OFF
+			and gmake.getToolSet(cfg) ~= p.tools.msc
+	end
+
+
+	function cpp.importLibrary(cfg, toolset)
+		if not hasImportLibrary(cfg) then
+			return
+		end
+
+		-- keep the file while the DLL of another configuration that uses it still exists
+		local dlls = {}
+		for other in project.eachconfig(cfg.project) do
+			local shared = hasImportLibrary(other) and other.linktarget.abspath == cfg.linktarget.abspath
+			if shared and other.buildtarget.abspath ~= cfg.buildtarget.abspath then
+				table.insert(dlls, p.esc(other.buildtarget.relpath))
+			end
+		end
+
+		local implib = cfg.linktarget.relpath
+		if #dlls > 0 then
+			-- wildcard would read a [ as the start of a pattern
+			local paths = table.concat(dlls, ' '):gsub('%[', '\\[')
+			implib = '$(if $(wildcard ' .. paths .. '),,' .. implib .. ')'
+		end
+		p.outln('IMPLIB = ' .. implib)
 	end
 
 
@@ -729,10 +762,16 @@
 		_p('\t@echo Cleaning %s', cfg.project.name)
 		_p('ifeq (posix,$(SHELLTYPE))')
 		_p('\t$(SILENT) rm -f  $(TARGET)')
+		if hasImportLibrary(cfg) then
+			_p('\t$(SILENT) $(if $(IMPLIB),rm -f "$(IMPLIB)")')
+		end
 		_p('\t$(SILENT) rm -rf $(GENERATED)')
 		_p('\t$(SILENT) rm -rf $(OBJDIR)')
 		_p('else')
 		_p('\t$(SILENT) if exist $(subst /,\\\\,$(TARGET)) del $(subst /,\\\\,$(TARGET))')
+		if hasImportLibrary(cfg) then
+			_p('\t$(SILENT) $(if $(IMPLIB),if exist "$(subst /,\\\\,$(IMPLIB))" del "$(subst /,\\\\,$(IMPLIB))")')
+		end
 		_p('\t$(SILENT) $(foreach f,$(subst /,\\\\,$(GENERATED)),if exist $(f) del /s /q $(f) >nul &)')
 		_p('\t$(SILENT) if exist $(subst /,\\\\,$(OBJDIR)) rmdir /s /q $(subst /,\\\\,$(OBJDIR))')
 		_p('endif')

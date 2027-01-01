@@ -43,6 +43,112 @@ all: $(TARGET)
 
 
 --
+-- The clean rule should also remove the import library of a Windows shared
+-- library.
+--
+
+	local function prepareClean()
+		local cfg = test.getconfig(prj, "Debug")
+		gmake.cpp.importLibrary(cfg)
+		gmake.cpp.cleanRules(cfg)
+	end
+
+	function suite.cleanRules_onWindowsSharedLib()
+		kind "SharedLib"
+		system "Windows"
+		implibdir "lib/%{cfg.buildcfg}"
+		prepareClean()
+		test.capture [[
+IMPLIB = lib/Debug/MyProject.lib
+clean:
+	@echo Cleaning MyProject
+ifeq (posix,$(SHELLTYPE))
+	$(SILENT) rm -f  $(TARGET)
+	$(SILENT) $(if $(IMPLIB),rm -f "$(IMPLIB)")
+	$(SILENT) rm -rf $(GENERATED)
+	$(SILENT) rm -rf $(OBJDIR)
+else
+	$(SILENT) if exist $(subst /,\\,$(TARGET)) del $(subst /,\\,$(TARGET))
+	$(SILENT) $(if $(IMPLIB),if exist "$(subst /,\\,$(IMPLIB))" del "$(subst /,\\,$(IMPLIB))")
+	$(SILENT) $(foreach f,$(subst /,\\,$(GENERATED)),if exist $(f) del /s /q $(f) >nul &)
+	$(SILENT) if exist $(subst /,\\,$(OBJDIR)) rmdir /s /q $(subst /,\\,$(OBJDIR))
+endif
+		]]
+	end
+
+	function suite.importLibrary_isInConfiguration()
+		local cfg = test.getconfig(prj, "Debug")
+		test.contains(gmake.cpp.importLibrary, gmake.cpp.elements.configuration(cfg))
+	end
+
+	-- Only the DLLs of Release and Profile keep the import library: SameDll goes
+	-- with Debug's own DLL, and Msc has its import library elsewhere.
+
+	function suite.importLibrary_onSharedByConfigurations()
+		p.escaper(gmake.esc)
+		configurations { "Profile", "SameDll", "Msc" }
+		kind "SharedLib"
+		system "Windows"
+		targetname "My [1]"
+		implibdir "lib"
+		filter "configurations:SameDll"
+			targetdir "bin/Debug"
+		filter "configurations:Msc"
+			toolset "msc"
+		gmake.cpp.importLibrary(test.getconfig(prj, "Debug"))
+		test.capture [[
+IMPLIB = $(if $(wildcard bin/Release/My\ \[1].dll bin/Profile/My\ \[1].dll),,lib/My [1].lib)
+		]]
+	end
+
+	local function captureWithoutImportLibrary()
+		test.capture [[
+clean:
+	@echo Cleaning MyProject
+ifeq (posix,$(SHELLTYPE))
+	$(SILENT) rm -f  $(TARGET)
+	$(SILENT) rm -rf $(GENERATED)
+	$(SILENT) rm -rf $(OBJDIR)
+else
+	$(SILENT) if exist $(subst /,\\,$(TARGET)) del $(subst /,\\,$(TARGET))
+	$(SILENT) $(foreach f,$(subst /,\\,$(GENERATED)),if exist $(f) del /s /q $(f) >nul &)
+	$(SILENT) if exist $(subst /,\\,$(OBJDIR)) rmdir /s /q $(subst /,\\,$(OBJDIR))
+endif
+		]]
+	end
+
+	function suite.cleanRules_onUseImportLibOff()
+		kind "SharedLib"
+		system "Windows"
+		useimportlib "Off"
+		prepareClean()
+		captureWithoutImportLibrary()
+	end
+
+	function suite.cleanRules_onMsc()
+		kind "SharedLib"
+		system "Windows"
+		toolset "msc"
+		prepareClean()
+		captureWithoutImportLibrary()
+	end
+
+	function suite.cleanRules_onWindowsStaticLib()
+		kind "StaticLib"
+		system "Windows"
+		prepareClean()
+		captureWithoutImportLibrary()
+	end
+
+	function suite.cleanRules_onLinuxSharedLib()
+		kind "SharedLib"
+		system "Linux"
+		prepareClean()
+		captureWithoutImportLibrary()
+	end
+
+
+--
 -- Directory creation should tolerate a parallel build where another project
 -- creates the same directory first.
 --
