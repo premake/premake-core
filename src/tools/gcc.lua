@@ -539,7 +539,8 @@
 
 		if not (table.contains(os.getSystemTags(cfg.system), "darwin")
 				or (cfg.system == p.LINUX)
-				or table.contains(os.getSystemTags(cfg.system), "bsd")) then
+				or table.contains(os.getSystemTags(cfg.system), "bsd")
+				or table.contains(os.getSystemTags(cfg.system), "solaris")) then
 			return result
 		end
 
@@ -662,6 +663,8 @@
 					table.insert(r, '-Wl,--out-implib="' .. cfg.linktarget.relpath .. '"')
 				elseif cfg.system == p.LINUX or table.contains(os.getSystemTags(cfg.system), "bsd") then
 					table.insert(r, '-Wl,-soname=' .. p.quoted(cfg.linktarget.name))
+				elseif table.contains(os.getSystemTags(cfg.system), "solaris") then
+					table.insert(r, '-Wl,-h,' .. p.quoted(cfg.linktarget.name))
 				elseif table.contains(os.getSystemTags(cfg.system), "darwin") then
 					table.insert(r, '-Wl,-install_name,' .. p.quoted('@rpath/' .. cfg.linktarget.name))
 				end
