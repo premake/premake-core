@@ -253,9 +253,9 @@ function m.projects(wks)
 
 						context.projectPlatform = vstudio.projectPlatform(projectConfig)
 						context.arch = vstudio.archFromConfig(projectConfig, true)
-						context.excluded = projectConfig.excludefrombuild
+						context.excluded = projectConfig.excludefrombuild or projectConfig.kind == p.NONE
 
-						if projectConfig.excludefrombuild then
+						if context.excluded then
 							excludedConfigCount = excludedConfigCount + 1
 						end
 
