@@ -248,6 +248,51 @@ function suite.project_excluded_from_build()
 end
 
 
+function suite.project_kind_none()
+	local wks = workspace "MyWorkspace"
+	configurations { "Debug", "Release" }
+
+	local prj1 = project "MyProject1"
+		uuid "AE61726D-187C-E440-BD07-2556188A6565"
+		kind "None"
+
+	prepare(wks)
+
+	test.capture [[
+<Project Path="MyProject1.vcxproj" Id="AE61726D-187C-E440-BD07-2556188A6565">
+	<BuildType Solution="Debug|Win32" Project="Debug" />
+	<BuildType Solution="Release|Win32" Project="Release" />
+	<Platform Solution="Debug|Win32" Project="Win32" />
+	<Platform Solution="Release|Win32" Project="Win32" />
+	<Build Project="false" />
+</Project>
+	]]
+end
+
+
+function suite.project_kind_none_in_one_configuration()
+	local wks = workspace "MyWorkspace"
+	configurations { "Debug", "Release" }
+
+	local prj1 = project "MyProject1"
+		uuid "AE61726D-187C-E440-BD07-2556188A6565"
+		filter "configurations:Release"
+			kind "None"
+
+	prepare(wks)
+
+	test.capture [[
+<Project Path="MyProject1.vcxproj" Id="AE61726D-187C-E440-BD07-2556188A6565">
+	<BuildType Solution="Debug|Win32" Project="Debug" />
+	<BuildType Solution="Release|Win32" Project="Release" />
+	<Platform Solution="Debug|Win32" Project="Win32" />
+	<Platform Solution="Release|Win32" Project="Win32" />
+	<Build Solution="Release|Win32" Project="false" />
+</Project>
+	]]
+end
+
+
 function suite.project_remove_configuration()
 	local wks = workspace "MyWorkspace"
 	configurations { "Debug", "Release" }
